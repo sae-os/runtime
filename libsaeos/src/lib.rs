@@ -41,6 +41,8 @@ mod c_process;
 #[cfg(feature = "c-runtime")]
 pub(crate) mod c_pthread;
 #[cfg(feature = "c-runtime")]
+mod c_search;
+#[cfg(feature = "c-runtime")]
 mod c_std;
 #[cfg(feature = "c-runtime")]
 mod c_stdio;

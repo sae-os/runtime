@@ -468,6 +468,16 @@ pub unsafe extern "C" fn mbsrtowcs(
     unsafe { mbsnrtowcs(output, input, usize::MAX, capacity, state) }
 }
 
+#[c_api(header = "stdlib.h")]
+pub unsafe extern "C" fn mbstowcs(
+    output: *mut wchar_t,
+    mut input: *const c_char,
+    capacity: usize,
+) -> usize {
+    let mut state = unsafe { core::mem::zeroed::<MbState>() };
+    unsafe { mbsrtowcs(output, &mut input, capacity, &mut state) }
+}
+
 #[c_api(header = "wchar.h")]
 pub unsafe extern "C" fn wcsnrtombs(
     output: *mut c_char,
