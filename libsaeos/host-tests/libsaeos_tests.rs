@@ -247,3 +247,24 @@ too_few /only_two
     assert!(!entries[2].noauto);
     assert!(!entries[2].nofail);
 }
+
+#[test]
+fn kernel_log_records_are_parsed() {
+    use crate::klog_parse::{Record, record};
+    assert_eq!(
+        record("6,339,5140900,-,caller=T42;usb 1-1: \\xe2\\x82\\xac a\\x5cb\\x0a\\x1b[2J \\x4\n"),
+        Some(Record {
+            level: 6,
+            sequence: 339,
+            microseconds: 5_140_900,
+            caller: Some("T42".into()),
+            // The escape character stays harmless.
+            text: "usb 1-1: € a\\b\n\\x1b[2J \\x4".into(),
+        })
+    );
+    let user = record("12,1,2,c,extra=1;a;b\n KEY=value\n").unwrap();
+    assert_eq!((user.level, user.caller, &*user.text), (4, None, "a;b"));
+    for bad in ["", "6,1,2", "6,x,2,-;text", ";text"] {
+        assert_eq!(record(bad), None, "{bad}");
+    }
+}

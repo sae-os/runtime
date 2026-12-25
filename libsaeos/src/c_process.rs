@@ -1361,6 +1361,11 @@ pub unsafe extern "C" fn syslog(_priority: c_int, _format: *const c_char, _args:
 #[c_api(header = "syslog.h")]
 pub extern "C" fn closelog() {}
 
+#[c_api(header = "sys/klog.h")]
+pub unsafe extern "C" fn klogctl(kind: c_int, buffer: *mut c_char, length: c_int) -> c_int {
+    c_result(unsafe { crate::klog::syslog(kind, buffer.cast(), length) }) as c_int
+}
+
 unsafe fn print_err_prefix(fmt: *const c_char, args: core::ffi::VaList<'_>, with_errno: bool) {
     let saved_errno = errno();
     let prog = crate::env::args().next().unwrap_or("saeos");
