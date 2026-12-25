@@ -22,6 +22,9 @@ mod user_c_types;
 #[path = "../src/fstab.rs"]
 mod user_fstab;
 #[cfg(test)]
+#[path = "../src/klog_parse.rs"]
+mod klog_parse;
+#[cfg(test)]
 #[path = "../src/sysctl_parse.rs"]
 mod sysctl_parse;
 #[cfg(test)]

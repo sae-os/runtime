@@ -76,6 +76,7 @@ pub mod nr {
     pub const LCHOWN: u64 = 94;
     pub const UMASK: u64 = 95;
     pub const GETUID: u64 = 102;
+    pub const SYSLOG: u64 = 103;
     pub const GETGID: u64 = 104;
     pub const SETUID: u64 = 105;
     pub const SETGID: u64 = 106;
@@ -274,6 +275,7 @@ pub const O_RDWR: u64 = crate::c_types::O_RDWR as u64;
 pub const O_CREAT: u64 = crate::c_types::O_CREAT as u64;
 pub const O_TRUNC: u64 = crate::c_types::O_TRUNC as u64;
 pub const O_DIRECTORY: u64 = crate::c_types::O_DIRECTORY as u64;
+pub const O_NONBLOCK: u64 = crate::c_types::O_NONBLOCK as u64;
 pub const O_CLOEXEC: u64 = crate::c_types::O_CLOEXEC as u64;
 
 /// The child's pid in the parent, 0 in the child, or a negative errno.

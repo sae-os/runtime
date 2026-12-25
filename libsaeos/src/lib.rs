@@ -58,6 +58,8 @@ pub mod fs;
 pub mod fstab;
 pub mod heap;
 pub mod io;
+pub mod klog;
+mod klog_parse;
 pub mod lines;
 pub mod local;
 pub mod net;

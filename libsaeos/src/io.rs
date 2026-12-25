@@ -178,6 +178,11 @@ impl File {
         Self::open_with(path, raw::O_RDONLY)
     }
 
+    /// Open for reading; reads fail with `EAGAIN` instead of waiting.
+    pub fn open_nonblocking(path: &str) -> Result<Self> {
+        Self::open_with(path, raw::O_RDONLY | raw::O_NONBLOCK)
+    }
+
     /// Open for reading and writing.
     pub fn open_read_write(path: &str) -> Result<Self> {
         Self::open_with(path, raw::O_RDWR)
