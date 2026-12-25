@@ -3,7 +3,7 @@
 #![allow(clippy::missing_safety_doc)]
 
 use crate::c::{c_bytes, malloc};
-use crate::c_types::{intmax_t, uintmax_t};
+use crate::c_types::{LC_ALL_MASK, LC_CTYPE_MASK, intmax_t, locale_t, uintmax_t};
 use crate::errno::{Errno, set_errno};
 use crate::sync::Mutex;
 use alloc::vec::Vec;
@@ -759,9 +759,90 @@ use core::sync::atomic::{AtomicBool, Ordering};
 
 static UTF8: AtomicBool = AtomicBool::new(false);
 
+/// What `uselocale` set in this thread, null for the global locale.
+#[thread_local]
+static THREAD_LOCALE: core::cell::Cell<locale_t> = core::cell::Cell::new(ptr::null_mut());
+
+const C: locale_t = ptr::without_provenance_mut(1);
+const C_UTF8: locale_t = ptr::without_provenance_mut(2);
+const GLOBAL: locale_t = ptr::without_provenance_mut(usize::MAX);
+
 pub(crate) fn utf8_locale() -> bool {
-    UTF8.load(Ordering::Relaxed)
+    match THREAD_LOCALE.get() {
+        locale if locale.is_null() => UTF8.load(Ordering::Relaxed),
+        locale => locale == C_UTF8,
+    }
 }
+
+/// Whether the locale `name` is UTF-8. Empty means the one from the
+/// environment; `None` if there is no such locale.
+unsafe fn is_utf8(name: *const c_char) -> Option<bool> {
+    let mut name = unsafe { c_bytes(name) };
+    if name.is_empty() {
+        for key in [c"LC_ALL", c"LC_CTYPE", c"LANG"] {
+            let value = unsafe { crate::c::getenv(key.as_ptr()) };
+            if !value.is_null() {
+                name = unsafe { c_bytes(value) };
+                if !name.is_empty() {
+                    break;
+                }
+            }
+        }
+    }
+    match name {
+        b"" | b"C" | b"POSIX" => Some(false),
+        b"C.UTF-8" | b"C.utf8" => Some(true),
+        _ => None,
+    }
+}
+
+/// Only the character type differs between the locales there are, so all
+/// other categories of `mask` have no effect.
+#[c_api(header = "locale.h")]
+pub unsafe extern "C" fn newlocale(mask: c_int, name: *const c_char, base: locale_t) -> locale_t {
+    if mask & !LC_ALL_MASK != 0 || name.is_null() {
+        set_errno(Errno::EINVAL);
+        return ptr::null_mut();
+    }
+    let Some(utf8) = (unsafe { is_utf8(name) }) else {
+        set_errno(Errno::ENOENT);
+        return ptr::null_mut();
+    };
+    match (mask & LC_CTYPE_MASK != 0, utf8) {
+        (true, true) => C_UTF8,
+        (true, false) => C,
+        (false, _) if base.is_null() => C,
+        (false, _) => base,
+    }
+}
+
+#[c_api(header = "locale.h")]
+pub extern "C" fn uselocale(locale: locale_t) -> locale_t {
+    let previous = match THREAD_LOCALE.get() {
+        previous if previous.is_null() => GLOBAL,
+        previous => previous,
+    };
+    if locale == GLOBAL {
+        THREAD_LOCALE.set(ptr::null_mut());
+    } else if !locale.is_null() {
+        THREAD_LOCALE.set(locale);
+    }
+    previous
+}
+
+#[c_api(header = "locale.h")]
+pub extern "C" fn duplocale(locale: locale_t) -> locale_t {
+    if locale != GLOBAL {
+        locale
+    } else if UTF8.load(Ordering::Relaxed) {
+        C_UTF8
+    } else {
+        C
+    }
+}
+
+#[c_api(header = "locale.h")]
+pub extern "C" fn freelocale(_locale: locale_t) {}
 
 #[c_api(header = "locale.h")]
 pub unsafe extern "C" fn setlocale(category: c_int, locale: *const c_char) -> *mut c_char {
@@ -769,30 +850,49 @@ pub unsafe extern "C" fn setlocale(category: c_int, locale: *const c_char) -> *m
         return ptr::null_mut();
     }
     let ctype = category == 0 || category == 6;
-    let mut utf8 = ctype && utf8_locale();
+    let mut utf8 = ctype && UTF8.load(Ordering::Relaxed);
     if !locale.is_null() {
-        let mut name = unsafe { c_bytes(locale) };
-        if name.is_empty() {
-            for key in [c"LC_ALL", c"LC_CTYPE", c"LANG"] {
-                let value = unsafe { crate::c::getenv(key.as_ptr()) };
-                if !value.is_null() {
-                    name = unsafe { c_bytes(value) };
-                    if !name.is_empty() {
-                        break;
-                    }
-                }
-            }
-        }
-        utf8 = match name {
-            b"" | b"C" | b"POSIX" => false,
-            b"C.UTF-8" | b"C.utf8" => true,
-            _ => return ptr::null_mut(),
+        utf8 = match unsafe { is_utf8(locale) } {
+            Some(utf8) => utf8,
+            None => return ptr::null_mut(),
         };
         if ctype {
             UTF8.store(utf8, Ordering::Relaxed);
         }
     }
     (if utf8 { c"C.UTF-8" } else { c"C" }).as_ptr().cast_mut()
+}
+
+/// Compare names with numbers in them by the values of the numbers, as
+/// `ls -v` sorts. Numbers with leading zeros count as fractions.
+#[c_api(header = "string.h")]
+pub unsafe extern "C" fn strverscmp(left: *const c_char, right: *const c_char) -> c_int {
+    let (left, right) = unsafe { (c_bytes(left), c_bytes(right)) };
+    let at = |text: &[u8], index: usize| text.get(index).copied().unwrap_or(0);
+    let digits = |text: &[u8], from: usize| {
+        let rest = text.iter().skip(from);
+        rest.take_while(|byte| byte.is_ascii_digit()).count()
+    };
+    let same = left.iter().zip(right).take_while(|(a, b)| a == b).count();
+    // Where a number that reaches the difference starts.
+    let start = left[..same]
+        .iter()
+        .rposition(|byte| !byte.is_ascii_digit())
+        .map_or(0, |index| index + 1);
+    let (a, b) = (at(left, same), at(right, same));
+    let whole = |text| matches!(at(text, start), b'1'..=b'9');
+    let zeros = start < same && left[start..same].iter().all(|&byte| byte == b'0');
+    if whole(left) && whole(right) {
+        // The longer number is the greater one.
+        let (a, b) = (digits(left, same), digits(right, same));
+        if a != b {
+            return if a < b { -1 } else { 1 };
+        }
+    } else if zeros && a.is_ascii_digit() != b.is_ascii_digit() {
+        // The one with more digits after the zeros is the smaller fraction.
+        return if a.is_ascii_digit() { -1 } else { 1 };
+    }
+    i32::from(a) - i32::from(b)
 }
 
 #[c_api(header = "string.h")]

@@ -193,6 +193,8 @@ pub const O_NONBLOCK: c_int = 0o00004000;
 #[c_api(header = "fcntl.h")]
 pub const O_DIRECTORY: c_int = 0o00200000;
 #[c_api(header = "fcntl.h")]
+pub const O_PATH: c_int = 0o10000000;
+#[c_api(header = "fcntl.h")]
 pub const O_CLOEXEC: c_int = 0o02000000;
 #[c_api(header = "fcntl.h")]
 pub const F_DUPFD: c_int = 0;
@@ -293,6 +295,30 @@ pub const SIGWINCH: c_int = 28;
 #[c_api(header = "signal.h")]
 pub const SIGUSR2: c_int = 12;
 #[c_api(header = "signal.h")]
+pub const SIGSTKFLT: c_int = 16;
+#[c_api(header = "signal.h")]
+pub const SIGURG: c_int = 23;
+#[c_api(header = "signal.h")]
+pub const SIGXCPU: c_int = 24;
+#[c_api(header = "signal.h")]
+pub const SIGXFSZ: c_int = 25;
+#[c_api(header = "signal.h")]
+pub const SIGVTALRM: c_int = 26;
+#[c_api(header = "signal.h")]
+pub const SIGPROF: c_int = 27;
+#[c_api(header = "signal.h")]
+pub const SIGIO: c_int = 29;
+#[c_api(header = "signal.h")]
+pub const SIGPOLL: c_int = 29;
+#[c_api(header = "signal.h")]
+pub const SIGPWR: c_int = 30;
+#[c_api(header = "signal.h")]
+pub const SIGSYS: c_int = 31;
+#[c_api(header = "signal.h")]
+pub const SIGRTMIN: c_int = 34;
+#[c_api(header = "signal.h")]
+pub const SIGRTMAX: c_int = 64;
+#[c_api(header = "signal.h")]
 pub const SA_NOCLDSTOP: c_int = 1;
 #[c_api(header = "signal.h")]
 pub const SA_SIGINFO: c_int = 4;
@@ -360,6 +386,25 @@ pub const LC_MONETARY: c_int = 4;
 pub const LC_MESSAGES: c_int = 5;
 #[c_api(header = "locale.h")]
 pub const LC_ALL: c_int = 6;
+#[c_api(header = "locale.h")]
+pub const LC_CTYPE_MASK: c_int = 1;
+#[c_api(header = "locale.h")]
+pub const LC_NUMERIC_MASK: c_int = 2;
+#[c_api(header = "locale.h")]
+pub const LC_TIME_MASK: c_int = 4;
+#[c_api(header = "locale.h")]
+pub const LC_COLLATE_MASK: c_int = 8;
+#[c_api(header = "locale.h")]
+pub const LC_MONETARY_MASK: c_int = 16;
+#[c_api(header = "locale.h")]
+pub const LC_MESSAGES_MASK: c_int = 32;
+#[c_api(header = "locale.h")]
+pub const LC_ALL_MASK: c_int = 63;
+
+/// 1 for "C", 2 for "C.UTF-8", 0 for none. Never a pointer to anything.
+#[c_api(header = "locale.h", c_typedef = "struct __saeos_locale *locale_t")]
+#[allow(non_camel_case_types)]
+pub type locale_t = *mut core::ffi::c_void;
 
 // ---- <sys/mman.h> ----
 

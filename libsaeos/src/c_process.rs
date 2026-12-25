@@ -838,6 +838,19 @@ pub const _SC_GETPW_R_SIZE_MAX: c_int = 70;
 #[c_api(header = "unistd.h")]
 pub const _SC_NPROCESSORS_ONLN: c_int = 84;
 
+/// The CPUs in `/proc/stat`, or 1 if that cannot be read.
+fn online_processors() -> core::ffi::c_long {
+    let Ok(text) = crate::fs::read_to_string("/proc/stat") else {
+        return 1;
+    };
+    let count = text
+        .lines()
+        .filter_map(|line| line.strip_prefix("cpu"))
+        .filter(|rest| rest.starts_with(|first: char| first.is_ascii_digit()))
+        .count();
+    count.max(1) as core::ffi::c_long
+}
+
 #[c_api(header = "unistd.h")]
 pub extern "C" fn sysconf(query: c_int) -> core::ffi::c_long {
     match query {
@@ -847,7 +860,7 @@ pub extern "C" fn sysconf(query: c_int) -> core::ffi::c_long {
         _SC_NGROUPS_MAX => 64,
         _SC_OPEN_MAX => core::ffi::c_long::from(getdtablesize()),
         _SC_GETGR_R_SIZE_MAX | _SC_GETPW_R_SIZE_MAX => 4096,
-        _SC_NPROCESSORS_ONLN => 1,
+        _SC_NPROCESSORS_ONLN => online_processors(),
         _ => {
             set_errno(Errno::EINVAL);
             -1
@@ -1131,6 +1144,11 @@ pub unsafe extern "C" fn cfmakeraw(attributes: *mut CTermios) {
         (*attributes).c_cc[6] = 1; // VMIN
         (*attributes).c_cc[5] = 0; // VTIME
     }
+}
+
+#[c_api(header = "unistd.h")]
+pub extern "C" fn getpagesize() -> c_int {
+    4096
 }
 
 #[c_api(header = "unistd.h")]
