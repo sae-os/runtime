@@ -25,7 +25,51 @@ enum Direction {
     Write,
 }
 
+struct MemoryStream {
+    output: *mut *mut c_char,
+    size: *mut usize,
+    data: *mut u8,
+    capacity: usize,
+    position: usize,
+    length: usize,
+}
+
+impl MemoryStream {
+    fn write(&mut self, bytes: &[u8]) -> bool {
+        let Some(end) = self
+            .position
+            .checked_add(bytes.len())
+            .filter(|&n| n < isize::MAX as usize)
+        else {
+            set_errno(Errno::ENOMEM);
+            return false;
+        };
+        if end >= self.capacity {
+            let capacity = (end + 1).max(self.capacity.saturating_mul(2));
+            let data = unsafe { crate::c::realloc(self.data.cast(), capacity) }.cast::<u8>();
+            if data.is_null() {
+                return false;
+            }
+            self.data = data;
+            self.capacity = capacity;
+        }
+        unsafe {
+            if self.position > self.length {
+                self.data
+                    .add(self.length)
+                    .write_bytes(0, self.position - self.length);
+            }
+            ptr::copy_nonoverlapping(bytes.as_ptr(), self.data.add(self.position), bytes.len());
+            self.position = end;
+            self.length = self.length.max(end);
+            self.data.add(self.length).write(0);
+        }
+        true
+    }
+}
+
 struct Buffer {
+    memory: Option<MemoryStream>,
     fd: c_int,
     child: c_int,
     readable: bool,
@@ -47,6 +91,7 @@ impl Buffer {
     const fn new(fd: c_int, readable: bool, writable: bool, mode: c_int) -> Self {
         Self {
             fd,
+            memory: None,
             child: 0,
             readable,
             writable,
@@ -78,6 +123,13 @@ impl Buffer {
     }
 
     fn flush(&mut self) -> bool {
+        if let Some(m) = &self.memory {
+            unsafe {
+                m.output.write(m.data.cast());
+                m.size.write(m.position.min(m.length));
+            }
+            return true;
+        }
         match self.direction {
             Direction::Write => {
                 let fd = self.fd;
@@ -176,6 +228,13 @@ impl Buffer {
     }
 
     fn write(&mut self, mut input: &[u8]) -> usize {
+        if let Some(m) = &mut self.memory {
+            if m.write(input) {
+                return input.len();
+            }
+            self.error = true;
+            return 0;
+        }
         if !self.writable {
             set_errno(Errno::EBADF);
             self.error = true;
@@ -227,6 +286,9 @@ impl Buffer {
     }
 
     fn tell(&self) -> c_long {
+        if let Some(m) = &self.memory {
+            return m.position as c_long;
+        }
         let offset = lseek(self.fd, 0, 1);
         if offset < 0 {
             return offset;
@@ -432,9 +494,10 @@ pub unsafe extern "C" fn fflush(stream: *mut File) -> c_int {
 pub unsafe extern "C" fn fclose(stream: *mut File) -> c_int {
     let mut buffer = unsafe { &*stream }.lock();
     let mut streams = STREAMS.lock();
-    let flushed = buffer.direction != Direction::Write || buffer.flush();
+    let flushed =
+        (buffer.memory.is_none() && buffer.direction != Direction::Write) || buffer.flush();
     let saved_error = errno();
-    let closed = close(buffer.fd) == 0;
+    let closed = buffer.memory.is_some() || close(buffer.fd) == 0;
     buffer.fd = -1;
     drop(buffer);
     if let Some(index) = streams.iter().position(|&address| address == stream.addr()) {
@@ -530,6 +593,20 @@ pub unsafe extern "C" fn fwrite(
 #[c_api(header = "stdio.h")]
 pub unsafe extern "C" fn fseeko(stream: *mut File, offset: off_t, whence: c_int) -> c_int {
     let mut buffer = unsafe { &*stream }.lock();
+    if let Some(m) = &mut buffer.memory {
+        let base = match whence {
+            0 => Some(0),
+            1 => Some(m.position as i64),
+            2 => Some(m.length as i64),
+            _ => None,
+        };
+        if let Some(pos) = base.and_then(|b| b.checked_add(offset)).filter(|&p| p >= 0) {
+            m.position = pos as usize;
+            return 0;
+        }
+        set_errno(Errno::EINVAL);
+        return -1;
+    }
     if !buffer.flush() || lseek(buffer.fd, offset, whence) < 0 {
         return -1;
     }
@@ -946,4 +1023,35 @@ pub unsafe extern "C" fn __freadptrinc(stream: *mut File, increment: usize) {
             buffer.end = 0;
         }
     }
+}
+
+#[c_api(header = "stdio.h")]
+pub unsafe extern "C" fn open_memstream(output: *mut *mut c_char, size: *mut usize) -> *mut File {
+    if output.is_null() || size.is_null() {
+        set_errno(Errno::EINVAL);
+        return ptr::null_mut();
+    }
+    let data = malloc(1).cast::<u8>();
+    if data.is_null() {
+        return ptr::null_mut();
+    }
+    unsafe {
+        data.write(0);
+    }
+    let file = new_stream(-1, 1);
+    if file.is_null() {
+        unsafe {
+            free(data.cast());
+        }
+        return file;
+    }
+    unsafe { &*file }.lock().memory = Some(MemoryStream {
+        output,
+        size,
+        data,
+        capacity: 1,
+        position: 0,
+        length: 0,
+    });
+    file
 }

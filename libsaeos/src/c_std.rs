@@ -1238,3 +1238,13 @@ pub extern "C" fn getprogname() -> *const c_char {
 pub unsafe extern "C" fn bcopy(src: *const c_void, dest: *mut c_void, len: usize) {
     unsafe { ptr::copy(src.cast::<u8>(), dest.cast::<u8>(), len) };
 }
+
+#[c_api(header = "string.h")]
+pub unsafe extern "C" fn strchrnul(text: *const c_char, character: c_int) -> *mut c_char {
+    let bytes = unsafe { c_bytes(text) };
+    let index = bytes
+        .iter()
+        .position(|&b| b == character as u8)
+        .unwrap_or(bytes.len());
+    unsafe { text.add(index).cast_mut() }
+}

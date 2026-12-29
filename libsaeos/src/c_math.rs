@@ -205,6 +205,56 @@ pub extern "C" fn lroundf(x: f32) -> core::ffi::c_long {
 }
 
 #[c_api(header = "math.h")]
+pub extern "C" fn rint(x: f64) -> f64 {
+    libm::rint(x)
+}
+
+#[c_api(header = "math.h")]
+pub extern "C" fn lrint(x: f64) -> core::ffi::c_long {
+    libm::rint(x) as core::ffi::c_long
+}
+
+#[c_api(header = "math.h")]
+pub extern "C" fn llrint(x: f64) -> core::ffi::c_longlong {
+    libm::rint(x) as core::ffi::c_longlong
+}
+
+#[c_api(header = "math.h")]
+pub extern "C" fn llround(x: f64) -> core::ffi::c_longlong {
+    libm::round(x) as core::ffi::c_longlong
+}
+
+#[c_api(header = "math.h")]
+pub extern "C" fn fma(x: f64, y: f64, z: f64) -> f64 {
+    libm::fma(x, y, z)
+}
+
+#[c_api(header = "math.h")]
+pub extern "C" fn rintf(x: f32) -> f32 {
+    libm::rintf(x)
+}
+
+#[c_api(header = "math.h")]
+pub extern "C" fn lrintf(x: f32) -> core::ffi::c_long {
+    libm::rintf(x) as core::ffi::c_long
+}
+
+#[c_api(header = "math.h")]
+pub extern "C" fn llrintf(x: f32) -> core::ffi::c_longlong {
+    libm::rintf(x) as core::ffi::c_longlong
+}
+
+#[c_api(header = "math.h")]
+pub extern "C" fn llroundf(x: f32) -> core::ffi::c_longlong {
+    libm::roundf(x) as core::ffi::c_longlong
+}
+
+#[c_api(header = "math.h")]
+pub extern "C" fn fmaf(x: f32, y: f32, z: f32) -> f32 {
+    libm::fmaf(x, y, z)
+}
+
+#[c_api(header = "math.h")]
 pub extern "C" fn round(x: f64) -> f64 {
     libm::round(x)
 }
@@ -485,4 +535,15 @@ pub extern "C" fn ldexpf(x: f32, exponent: c_int) -> f32 {
 #[c_api(header = "math.h")]
 pub extern "C" fn scalbnf(x: f32, exponent: c_int) -> f32 {
     libm::scalbnf(x, exponent)
+}
+
+/// # Safety
+/// Both outputs must be valid for one double.
+#[c_api(header = "math.h")]
+pub unsafe extern "C" fn sincos(x: f64, sine: *mut f64, cosine: *mut f64) {
+    let (s, c) = libm::sincos(x);
+    unsafe {
+        sine.write(s);
+        cosine.write(c);
+    }
 }
