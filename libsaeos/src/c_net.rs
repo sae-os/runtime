@@ -3,8 +3,8 @@
 use crate::{
     c::c_result,
     c_fs::Timeval,
-    c_types::{FdSet, Timespec},
-    errno::{Errno, set_errno},
+    c_types::{FdSet, SIG_SETMASK, Timespec, sigset_t},
+    errno::{Errno, errno, set_errno},
     raw,
 };
 use alloc::boxed::Box;
@@ -268,6 +268,39 @@ pub unsafe extern "C" fn getsockopt(
 pub unsafe extern "C" fn poll(p: *mut Pollfd, count: nfds_t, timeout: c_int) -> c_int {
     c_result(unsafe { raw::syscall3(raw::nr::POLL, p as u64, count as u64, timeout as u64) })
         as c_int
+}
+#[c_api(header = "poll.h")]
+pub unsafe extern "C" fn ppoll(
+    p: *mut Pollfd,
+    count: nfds_t,
+    timeout: *const Timespec,
+    sigmask: *const sigset_t,
+) -> c_int {
+    let timeout_ms = if timeout.is_null() {
+        -1
+    } else {
+        let t = unsafe { &*timeout };
+        if t.tv_sec < 0 || !(0..1_000_000_000).contains(&t.tv_nsec) {
+            set_errno(Errno::EINVAL);
+            return -1;
+        }
+        let sec_ms = (t.tv_sec as u64).saturating_mul(1000);
+        let nsec_ms = ((t.tv_nsec as u64) + 999_999) / 1_000_000;
+        sec_ms.saturating_add(nsec_ms).min(c_int::MAX as u64) as c_int
+    };
+    let mut old_mask: sigset_t = 0;
+    let swapped = !sigmask.is_null();
+    if swapped && unsafe { crate::c_process::sigprocmask(SIG_SETMASK, sigmask, &mut old_mask) } < 0
+    {
+        return -1;
+    }
+    let result = unsafe { poll(p, count, timeout_ms) };
+    if swapped {
+        let saved = errno();
+        let _ = unsafe { crate::c_process::sigprocmask(SIG_SETMASK, &old_mask, ptr::null_mut()) };
+        set_errno(saved);
+    }
+    result
 }
 #[c_api(header = "sys/select.h")]
 pub unsafe extern "C" fn select(
