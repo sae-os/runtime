@@ -394,32 +394,40 @@ pub unsafe extern "C" fn strerror_r(error: c_int, output: *mut c_char, size: usi
 
 enum ExitHandler {
     Plain(extern "C" fn()),
-    WithArgument(unsafe extern "C" fn(*mut c_void), usize),
+    WithArgument {
+        function: unsafe extern "C" fn(*mut c_void),
+        argument: usize,
+        /// The object that `__cxa_finalize` runs this for.
+        dso: usize,
+    },
 }
 static EXIT_HANDLERS: Mutex<Vec<ExitHandler>> = Mutex::new(Vec::new());
 
 #[c_api(header = "stdlib.h")]
 pub extern "C" fn atexit(handler: extern "C" fn()) -> c_int {
-    register_exit_handler(ExitHandler::Plain(handler))
+    register_exit_handler(ExitHandler::Plain(handler), false)
 }
 
-fn register_exit_handler(handler: ExitHandler) -> c_int {
+/// `finalized` objects run the handler when they are unloaded. Others stay
+/// loaded until the program exits.
+#[cfg_attr(not(feature = "shared-libc"), allow(unused_variables))]
+fn register_exit_handler(handler: ExitHandler, finalized: bool) -> c_int {
     // The loader can run constructors that register other handlers. Never
     // enter it while holding EXIT_HANDLERS.
     #[cfg(feature = "shared-libc")]
     let address = match &handler {
         ExitHandler::Plain(f) => *f as usize,
-        ExitHandler::WithArgument(f, _) => *f as usize,
+        ExitHandler::WithArgument { function, .. } => *function as usize,
     };
     #[cfg(feature = "shared-libc")]
-    if crate::dynamic::services().is_none() {
+    if !finalized && crate::dynamic::services().is_none() {
         (crate::dynamic::api().pin)(address, true);
     }
     let mut list = EXIT_HANDLERS.lock();
     if list.try_reserve(1).is_err() {
         drop(list);
         #[cfg(feature = "shared-libc")]
-        if crate::dynamic::services().is_none() {
+        if !finalized && crate::dynamic::services().is_none() {
             (crate::dynamic::api().pin)(address, false);
         }
         return -1;
@@ -427,7 +435,7 @@ fn register_exit_handler(handler: ExitHandler) -> c_int {
     list.push(handler);
     drop(list);
     #[cfg(feature = "shared-libc")]
-    if crate::dynamic::services().is_some() {
+    if !finalized && crate::dynamic::services().is_some() {
         crate::dynamic::own_exit(address);
     }
     0
@@ -437,22 +445,62 @@ fn register_exit_handler(handler: ExitHandler) -> c_int {
 extern "C" fn __cxa_atexit(
     handler: unsafe extern "C" fn(*mut c_void),
     argument: *mut c_void,
-    _dso: *mut c_void,
+    dso: *mut c_void,
 ) -> c_int {
-    register_exit_handler(ExitHandler::WithArgument(
-        handler,
-        argument.expose_provenance(),
-    ))
+    // crt-dso.S has this mark since it calls __cxa_finalize. Before, the
+    // handle pointed to itself.
+    let finalized = !dso.is_null() && unsafe { *dso.cast::<usize>() } == FINALIZED;
+    register_exit_handler(
+        ExitHandler::WithArgument {
+            function: handler,
+            argument: argument.expose_provenance(),
+            dso: dso.addr(),
+        },
+        finalized,
+    )
+}
+
+const FINALIZED: usize = 1;
+
+/// Run the handlers of an object that is about to be unloaded, or of all.
+#[cfg(feature = "shared-libc")]
+#[unsafe(no_mangle)]
+extern "C" fn __cxa_finalize(dso: *mut c_void) {
+    if dso.is_null() {
+        return run_exit_handlers();
+    }
+    loop {
+        let mut list = EXIT_HANDLERS.lock();
+        let handler = list
+            .iter()
+            .rposition(|handler| {
+                matches!(handler, ExitHandler::WithArgument { dso: owner, .. } if *owner == dso.addr())
+            })
+            .map(|position| list.remove(position));
+        drop(list);
+        match handler {
+            Some(handler) => handler.run(),
+            None => return,
+        }
+    }
+}
+
+impl ExitHandler {
+    fn run(self) {
+        match self {
+            Self::Plain(function) => function(),
+            Self::WithArgument {
+                function, argument, ..
+            } => unsafe { function(ptr::with_exposed_provenance_mut(argument)) },
+        }
+    }
 }
 
 pub(crate) fn run_exit_handlers() {
     loop {
         let handler = EXIT_HANDLERS.lock().pop();
         match handler {
-            Some(ExitHandler::Plain(handler)) => handler(),
-            Some(ExitHandler::WithArgument(handler, argument)) => unsafe {
-                handler(ptr::with_exposed_provenance_mut(argument))
-            },
+            Some(handler) => handler.run(),
             None => return,
         }
     }
