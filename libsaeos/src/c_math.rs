@@ -354,6 +354,16 @@ pub extern "C" fn ldexp(x: f64, exponent: c_int) -> f64 {
 }
 
 #[c_api(header = "math.h")]
+pub extern "C" fn nextafter(x: f64, y: f64) -> f64 {
+    libm::nextafter(x, y)
+}
+
+#[c_api(header = "math.h")]
+pub extern "C" fn nextafterf(x: f32, y: f32) -> f32 {
+    libm::nextafterf(x, y)
+}
+
+#[c_api(header = "math.h")]
 pub extern "C" fn scalbn(x: f64, exponent: c_int) -> f64 {
     libm::scalbn(x, exponent)
 }
