@@ -222,7 +222,7 @@ fn shm_path(name: *const c_char, out: &mut [u8; 256]) -> Result<*const c_char, E
     if len == 0 {
         return Err(Errno::EINVAL);
     }
-    let prefix = b"/tmp/.shm_";
+    let prefix = b"/dev/shm/";
     out[..prefix.len()].copy_from_slice(prefix);
     for i in 0..len {
         out[prefix.len() + i] = unsafe { *ptr.add(i) } as u8;
@@ -241,14 +241,8 @@ pub unsafe extern "C" fn shm_open(name: *const c_char, oflag: c_int, mode: mode_
             return -1;
         }
     };
-    // O_CREAT | O_EXCL (0o100 | 0o200): allocate a kernel memfd so MAP_SHARED
-    // read/write works even on ramfs (used by wlroots's SHM allocator).
-    const O_CREAT: c_int = 0o100;
-    const O_EXCL: c_int = 0o200;
-    if (oflag & (O_CREAT | O_EXCL)) == (O_CREAT | O_EXCL) {
-        return unsafe { memfd_create(name, 1) }; // MFD_CLOEXEC
-    }
-    let flags = (oflag as u64) | 0o2000000; // O_CLOEXEC
+    // O_NOFOLLOW | O_CLOEXEC
+    let flags = oflag as u64 | 0o400000 | 0o2000000;
     c_result(unsafe { raw::syscall3(nr::OPEN, path as u64, flags, mode as u64) }) as c_int
 }
 
@@ -262,11 +256,7 @@ pub unsafe extern "C" fn shm_unlink(name: *const c_char) -> c_int {
             return -1;
         }
     };
-    let ret = unsafe { raw::syscall3(nr::UNLINK, path as u64, 0, 0) };
-    if ret == -(Errno::ENOENT.0 as i64) {
-        return 0;
-    }
-    c_result(ret) as c_int
+    c_result(unsafe { raw::syscall3(nr::UNLINK, path as u64, 0, 0) }) as c_int
 }
 
 // --- UNIX socket IPC & scatter-gather I/O ---
