@@ -15,6 +15,10 @@ pub extern "C" fn srand(seed: core::ffi::c_uint) {
     RAND_STATE.store(seed as u32, Ordering::Relaxed);
 }
 
+/// The largest value `rand` returns.
+#[c_api(header = "stdlib.h")]
+pub const RAND_MAX: c_int = 0x7fff;
+
 #[c_api(header = "stdlib.h")]
 pub extern "C" fn rand() -> c_int {
     let next = RAND_STATE
@@ -22,7 +26,7 @@ pub extern "C" fn rand() -> c_int {
         .wrapping_mul(1_103_515_245)
         .wrapping_add(12345);
     RAND_STATE.store(next, Ordering::Relaxed);
-    ((next >> 16) & 0x7fff) as c_int
+    (next >> 16) as c_int & RAND_MAX
 }
 
 #[c_api(header = "stdlib.h")]
