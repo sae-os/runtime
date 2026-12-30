@@ -24,6 +24,8 @@ mod user_fstab;
 #[cfg(test)]
 #[path = "../src/klog_parse.rs"]
 mod klog_parse;
+#[path = "../src/pattern.rs"]
+mod pattern;
 #[cfg(test)]
 #[path = "../src/sysctl_parse.rs"]
 mod sysctl_parse;

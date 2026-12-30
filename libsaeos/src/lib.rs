@@ -29,6 +29,8 @@ mod c_event;
 mod c_extra;
 #[cfg(feature = "c-runtime")]
 mod c_fs;
+#[cfg(feature = "c-runtime")]
+mod c_glob;
 mod c_jump;
 #[cfg(feature = "c-runtime")]
 mod c_math;
@@ -66,6 +68,8 @@ pub mod lines;
 pub mod local;
 pub mod net;
 pub mod password;
+#[cfg(feature = "c-runtime")]
+mod pattern;
 pub mod process;
 pub mod raw;
 pub mod session;
