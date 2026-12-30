@@ -101,6 +101,13 @@ impl<T> JoinHandle<T> {
         self.tid
     }
 
+    /// Whether the thread is gone, so that [`JoinHandle::join`] will not block.
+    /// The kernel sets the word before the thread first runs and clears it
+    /// once the thread can no longer return to user mode.
+    pub(crate) fn finished(&self) -> bool {
+        unsafe { &(*self.state).tid_futex }.load(Ordering::Acquire) == 0
+    }
+
     /// Block until this thread exits, free its stack and TLS block, and return
     /// its result.
     pub fn join(mut self) -> T {

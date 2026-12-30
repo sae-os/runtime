@@ -1,4 +1,4 @@
-//! Joinable POSIX thread subset used by OpenSSL. Handles are SAEOS ABI values.
+//! POSIX thread subset. Handles are SAEOS ABI values.
 #![allow(non_camel_case_types, dead_code, clippy::missing_safety_doc)]
 use crate::{
     sync::{Condvar, Mutex, RawMutex},
@@ -505,7 +505,39 @@ pub(crate) fn cleanup() {
     }
     unsafe { VALUES = Vec::new() };
 }
-static THREADS: Mutex<Vec<(usize, thread::JoinHandle<usize>)>> = Mutex::new(Vec::new());
+struct Thread {
+    id: usize,
+    detached: bool,
+    handle: thread::JoinHandle<usize>,
+}
+static THREADS: Mutex<Vec<Thread>> = Mutex::new(Vec::new());
+
+/// Free the stacks of detached threads that have exited. A thread cannot
+/// unmap the stack it runs on, so the next create or detach does it.
+fn reap_detached() {
+    loop {
+        let thread = {
+            let mut threads = THREADS.lock();
+            let Some(i) = threads
+                .iter()
+                .position(|t| t.detached && t.handle.finished())
+            else {
+                return;
+            };
+            threads.swap_remove(i)
+        };
+        thread.handle.join();
+    }
+}
+/// Find a thread that can still be joined or detached.
+fn joinable(threads: &[Thread], id: usize) -> Result<usize, c_int> {
+    // A new thread may reuse the ID of a detached one that is not reaped yet.
+    match threads.iter().position(|t| t.id == id && !t.detached) {
+        Some(i) => Ok(i),
+        None if threads.iter().any(|t| t.id == id) => Err(22),
+        None => Err(3),
+    }
+}
 #[c_api(header = "pthread.h")]
 pub unsafe extern "C" fn pthread_create(
     p: *mut pthread_t,
@@ -518,9 +550,8 @@ pub unsafe extern "C" fn pthread_create(
         return unsafe { (base.create)(p, a, start, arg) };
     }
 
-    if !a.is_null() && unsafe { *a } != 0 {
-        return 95;
-    }
+    let detached = !a.is_null() && unsafe { *a } == PTHREAD_CREATE_DETACHED;
+    reap_detached();
     #[cfg(feature = "shared-libc")]
     let mut entry = EntryPin(start as usize);
     #[cfg(feature = "shared-libc")]
@@ -531,13 +562,17 @@ pub unsafe extern "C" fn pthread_create(
     }
     let arg = arg as usize;
     match thread::spawn_c(start, arg) {
-        Ok(h) => {
-            let id = h.tid() as usize;
+        Ok(handle) => {
+            let id = handle.tid() as usize;
             #[cfg(feature = "shared-libc")]
             {
                 entry.0 = 0;
             }
-            threads.push((id, h));
+            threads.push(Thread {
+                id,
+                detached,
+                handle,
+            });
             unsafe { p.write(id) };
             0
         }
@@ -554,14 +589,14 @@ pub unsafe extern "C" fn pthread_join(id: pthread_t, result: *mut *mut c_void) -
     if id == pthread_self() {
         return 35;
     }
-    let h = {
-        let mut t = THREADS.lock();
-        let Some(i) = t.iter().position(|v| v.0 == id) else {
-            return 3;
-        };
-        t.swap_remove(i).1
+    let thread = {
+        let mut threads = THREADS.lock();
+        match joinable(&threads, id) {
+            Ok(i) => threads.swap_remove(i),
+            Err(error) => return error,
+        }
     };
-    let value = h.join();
+    let value = thread.handle.join();
     if !result.is_null() {
         unsafe { result.write(value as *mut c_void) }
     }
@@ -641,10 +676,10 @@ pub unsafe extern "C" fn pthread_attr_destroy(_p: *mut pthread_attr_t) -> c_int 
 }
 #[c_api(header = "pthread.h")]
 pub unsafe extern "C" fn pthread_attr_setdetachstate(p: *mut pthread_attr_t, v: c_int) -> c_int {
-    if v != 0 {
-        return 95;
+    if !matches!(v, PTHREAD_CREATE_JOINABLE | PTHREAD_CREATE_DETACHED) {
+        return 22;
     }
-    unsafe { p.write(0) };
+    unsafe { p.write(v) };
     0
 }
 
@@ -659,8 +694,22 @@ pub extern "C" fn pthread_exit(value: *mut c_void) -> ! {
 }
 
 #[c_api(header = "pthread.h")]
-pub extern "C" fn pthread_detach(_thread: pthread_t) -> c_int {
-    crate::errno::Errno::ENOTSUP.0
+pub extern "C" fn pthread_detach(id: pthread_t) -> c_int {
+    // The base namespace owns the threads, and its service table has no detach.
+    #[cfg(feature = "shared-libc")]
+    if crate::dynamic::services().is_some() {
+        return crate::errno::Errno::ENOTSUP.0;
+    }
+
+    {
+        let mut threads = THREADS.lock();
+        match joinable(&threads, id) {
+            Ok(i) => threads[i].detached = true,
+            Err(error) => return error,
+        }
+    }
+    reap_detached();
+    0
 }
 
 #[cfg(feature = "shared-libc")]
