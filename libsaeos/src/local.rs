@@ -2,6 +2,9 @@
 use crate::errno::{Errno, Result, check};
 use crate::raw::{self, nr};
 
+/// Report a closed peer as `EPIPE` alone, without `SIGPIPE`.
+const MSG_NOSIGNAL: u64 = 0x4000;
+
 const AF_UNIX: u64 = 1;
 const STREAM: u64 = 1;
 const CMSG_CLOEXEC: u64 = 0x4000_0000;
@@ -70,7 +73,13 @@ impl LocalStream {
             24,
             0,
         ];
-        call(nr::SENDMSG, self.0.into(), header.as_ptr() as u64, 0).map(|_| ())
+        call(
+            nr::SENDMSG,
+            self.0.into(),
+            header.as_ptr() as u64,
+            MSG_NOSIGNAL,
+        )
+        .map(|_| ())
     }
 
     pub fn receive_shared(&self) -> Result<Option<(u8, SharedMemory)>> {

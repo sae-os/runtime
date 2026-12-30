@@ -6,6 +6,7 @@ pub const SIGHUP: i32 = crate::c_types::SIGHUP;
 pub const SIGINT: i32 = crate::c_types::SIGINT;
 pub const SIGQUIT: i32 = crate::c_types::SIGQUIT;
 pub const SIGKILL: i32 = crate::c_types::SIGKILL;
+pub const SIGPIPE: i32 = crate::c_types::SIGPIPE;
 pub const SIGCONT: i32 = crate::c_types::SIGCONT;
 pub const SIGSTOP: i32 = crate::c_types::SIGSTOP;
 pub const SIGTSTP: i32 = crate::c_types::SIGTSTP;

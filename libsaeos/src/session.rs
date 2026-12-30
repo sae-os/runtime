@@ -2,6 +2,7 @@
 
 use crate::accounts::Account;
 use crate::errno::{Errno, Result, check};
+use crate::signal::{self, Disposition, SignalSet};
 use crate::{env, fs, process, raw, tty};
 use alloc::{format, string::String};
 
@@ -108,6 +109,8 @@ fn desktop_runtime(account: &Account) -> Result<Option<String>> {
 fn launch(account: &Account, groups: &[u32], term: &str, status_fd: Option<u32>) -> Result<()> {
     check_prepared_terminal()?;
     process::ignore_sigint(false)?;
+    // A server that starts sessions ignores SIGPIPE; its users must not.
+    signal::set_action(signal::SIGPIPE, Disposition::Default, SignalSet::EMPTY)?;
     close_extra(status_fd)?;
     let runtime = desktop_runtime(account)?;
     process::set_groups(groups)?;
