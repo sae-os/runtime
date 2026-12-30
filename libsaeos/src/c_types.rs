@@ -232,6 +232,10 @@ pub const DT_SOCK: u8 = 12;
 
 #[c_api(header = "sys/wait.h")]
 pub const WNOHANG: c_int = 1;
+#[c_api(header = "sys/wait.h")]
+pub const WUNTRACED: c_int = 2;
+#[c_api(header = "sys/wait.h")]
+pub const WCONTINUED: c_int = 8;
 
 // ---- <signal.h> ----
 

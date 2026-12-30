@@ -65,8 +65,8 @@ pub fn exec_inherit(path: &str, args: &[&str]) -> Errno {
 }
 
 pub const WNOHANG: u64 = raw::WNOHANG;
-pub const WUNTRACED: u64 = 2;
-pub const WCONTINUED: u64 = 8;
+pub const WUNTRACED: u64 = crate::c_types::WUNTRACED as u64;
+pub const WCONTINUED: u64 = crate::c_types::WCONTINUED as u64;
 
 /// How a child ended or changed job-control state.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

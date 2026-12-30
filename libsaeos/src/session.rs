@@ -126,10 +126,10 @@ fn launch(account: &Account, groups: &[u32], term: &str, status_fd: Option<u32>)
         format!("SHELL={}", account.shell),
         search_path,
         format!("TERM={term}"),
+        String::from("LANG=C.UTF-8"),
     ];
     if let Some(path) = runtime {
         environment.push(format!("XDG_RUNTIME_DIR={path}"));
-        environment.push(String::from("LANG=C.UTF-8"));
     }
     let environment: alloc::vec::Vec<_> = environment.iter().map(String::as_str).collect();
     let shell_name = account.shell.rsplit('/').next().unwrap_or("sh");

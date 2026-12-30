@@ -356,6 +356,11 @@ pub unsafe extern "C" fn mbtowc(output: *mut wchar_t, input: *const c_char, coun
     c_int::try_from(n).unwrap_or(-1)
 }
 
+#[c_api(header = "stdlib.h")]
+pub unsafe extern "C" fn mblen(input: *const c_char, count: usize) -> c_int {
+    unsafe { mbtowc(ptr::null_mut(), input, count) }
+}
+
 #[c_api(header = "wchar.h")]
 pub unsafe extern "C" fn wcrtomb(output: *mut c_char, ch: wchar_t, _state: *mut MbState) -> usize {
     if output.is_null() {
@@ -520,6 +525,16 @@ pub unsafe extern "C" fn wcsnrtombs(
 }
 
 #[c_api(header = "wchar.h")]
+pub unsafe extern "C" fn wcsrtombs(
+    output: *mut c_char,
+    input: *mut *const wchar_t,
+    capacity: usize,
+    state: *mut MbState,
+) -> usize {
+    unsafe { wcsnrtombs(output, input, usize::MAX, capacity, state) }
+}
+
+#[c_api(header = "wchar.h")]
 pub unsafe extern "C" fn wcscoll(a: *const wchar_t, b: *const wchar_t) -> c_int {
     unsafe { string(a).cmp(string(b)) as c_int }
 }
@@ -579,6 +594,17 @@ pub unsafe extern "C" fn putwc(ch: wchar_t, stream: *mut crate::c_stdio::File) -
 #[c_api(header = "wchar.h")]
 pub unsafe extern "C" fn wcscmp(a: *const wchar_t, b: *const wchar_t) -> c_int {
     unsafe { string(a).cmp(string(b)) as c_int }
+}
+
+#[c_api(header = "wchar.h")]
+pub unsafe extern "C" fn wcsncmp(a: *const wchar_t, b: *const wchar_t, count: usize) -> c_int {
+    for i in 0..count {
+        let (x, y) = unsafe { (a.add(i).read(), b.add(i).read()) };
+        if x != y || x == 0 {
+            return x.cmp(&y) as c_int;
+        }
+    }
+    0
 }
 
 #[c_api(header = "wchar.h")]

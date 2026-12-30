@@ -431,6 +431,16 @@ pub extern "C" fn kill(pid: pid_t, signal: c_int) -> c_int {
     c_result(unsafe { raw::syscall3(nr::KILL, pid as u64, signal as u64, 0) }) as c_int
 }
 
+/// Signal process group `group`, or the caller's own group when it is 0.
+#[c_api(header = "signal.h")]
+pub extern "C" fn killpg(group: pid_t, signal: c_int) -> c_int {
+    if group < 0 {
+        set_errno(Errno::EINVAL);
+        return -1;
+    }
+    kill(-group, signal)
+}
+
 #[c_api(header = "signal.h")]
 pub extern "C" fn strsignal(signal: c_int) -> *mut c_char {
     let text = match signal {
@@ -438,15 +448,33 @@ pub extern "C" fn strsignal(signal: c_int) -> *mut c_char {
         2 => c"Interrupt",
         3 => c"Quit",
         4 => c"Illegal instruction",
+        5 => c"Trace/breakpoint trap",
         6 => c"Aborted",
+        7 => c"Bus error",
         8 => c"Floating point exception",
         9 => c"Killed",
         10 => c"User defined signal 1",
         11 => c"Segmentation fault",
+        12 => c"User defined signal 2",
         13 => c"Broken pipe",
+        14 => c"Alarm clock",
         15 => c"Terminated",
+        16 => c"Stack fault",
         17 => c"Child exited",
+        18 => c"Continued",
+        19 => c"Stopped (signal)",
+        20 => c"Stopped",
+        21 => c"Stopped (tty input)",
+        22 => c"Stopped (tty output)",
+        23 => c"Urgent I/O condition",
+        24 => c"CPU time limit exceeded",
+        25 => c"File size limit exceeded",
+        26 => c"Virtual timer expired",
+        27 => c"Profiling timer expired",
         28 => c"Window changed",
+        29 => c"I/O possible",
+        30 => c"Power failure",
+        31 => c"Bad system call",
         _ => c"Unknown signal",
     };
     text.as_ptr().cast_mut()

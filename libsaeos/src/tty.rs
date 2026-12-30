@@ -38,6 +38,7 @@ pub const IGNCR: u32 = 0o200;
 pub const ICRNL: u32 = 0o400;
 pub const IXON: u32 = 0o2000;
 pub const IXANY: u32 = 0o4000;
+pub const IUTF8: u32 = 0o40000;
 pub const OPOST: u32 = 0o1;
 pub const ONLCR: u32 = 0o4;
 pub const OCRNL: u32 = 0o10;
@@ -121,6 +122,16 @@ impl Termios {
             .with_output_flags(0)
             .with_local_flags(0)
             .with_read_timing(1, 0)
+    }
+
+    /// The settings of a newly opened terminal, whatever a program left behind.
+    pub fn sane(mut self) -> Self {
+        const CONTROLS: [u8; 19] =
+            *b"\x03\x1c\x7f\x15\x04\0\x01\0\x11\x13\x1a\0\x12\x0f\x17\x16\0\0\0";
+        self.0[17..].copy_from_slice(&CONTROLS);
+        self.with_input_flags(ICRNL | IXON | IUTF8)
+            .with_output_flags(OPOST | ONLCR)
+            .with_local_flags(ISIG | ICANON | ECHO | ECHOE | ECHOK | ECHOCTL | ECHOKE | IEXTEN)
     }
 
     pub fn set(&self, fd: u32) -> Result<()> {
