@@ -557,3 +557,119 @@ pub unsafe extern "C" fn sincos(x: f64, sine: *mut f64, cosine: *mut f64) {
         cosine.write(c);
     }
 }
+
+#[c_api(header = "math.h")]
+pub extern "C" fn acosh(x: f64) -> f64 {
+    libm::acosh(x)
+}
+
+#[c_api(header = "math.h")]
+pub extern "C" fn acoshf(x: f32) -> f32 {
+    libm::acoshf(x)
+}
+
+#[c_api(header = "math.h")]
+pub extern "C" fn asinh(x: f64) -> f64 {
+    libm::asinh(x)
+}
+
+#[c_api(header = "math.h")]
+pub extern "C" fn asinhf(x: f32) -> f32 {
+    libm::asinhf(x)
+}
+
+#[c_api(header = "math.h")]
+pub extern "C" fn atanh(x: f64) -> f64 {
+    libm::atanh(x)
+}
+
+#[c_api(header = "math.h")]
+pub extern "C" fn atanhf(x: f32) -> f32 {
+    libm::atanhf(x)
+}
+
+#[c_api(header = "math.h")]
+pub extern "C" fn cbrt(x: f64) -> f64 {
+    libm::cbrt(x)
+}
+
+#[c_api(header = "math.h")]
+pub extern "C" fn cbrtf(x: f32) -> f32 {
+    libm::cbrtf(x)
+}
+
+#[c_api(header = "math.h")]
+pub extern "C" fn erf(x: f64) -> f64 {
+    libm::erf(x)
+}
+
+#[c_api(header = "math.h")]
+pub extern "C" fn erff(x: f32) -> f32 {
+    libm::erff(x)
+}
+
+#[c_api(header = "math.h")]
+pub extern "C" fn erfc(x: f64) -> f64 {
+    libm::erfc(x)
+}
+
+#[c_api(header = "math.h")]
+pub extern "C" fn erfcf(x: f32) -> f32 {
+    libm::erfcf(x)
+}
+
+#[c_api(header = "math.h")]
+pub extern "C" fn lgamma(x: f64) -> f64 {
+    libm::lgamma(x)
+}
+
+#[c_api(header = "math.h")]
+pub extern "C" fn lgammaf(x: f32) -> f32 {
+    libm::lgammaf(x)
+}
+
+#[c_api(header = "math.h")]
+pub extern "C" fn tgamma(x: f64) -> f64 {
+    libm::tgamma(x)
+}
+
+#[c_api(header = "math.h")]
+pub extern "C" fn tgammaf(x: f32) -> f32 {
+    libm::tgammaf(x)
+}
+
+/// Rounds to even, like rint in the default rounding mode.
+#[c_api(header = "math.h")]
+pub extern "C" fn nearbyint(x: f64) -> f64 {
+    libm::rint(x)
+}
+
+#[c_api(header = "math.h")]
+pub extern "C" fn ilogb(x: f64) -> c_int {
+    libm::ilogb(x)
+}
+
+#[c_api(header = "math.h")]
+pub unsafe extern "C" fn remquo(x: f64, y: f64, quotient: *mut c_int) -> f64 {
+    let (remainder, bits) = libm::remquo(x, y);
+    unsafe { quotient.write(bits) };
+    remainder
+}
+
+/// Rounds to even, like rint in the default rounding mode.
+#[c_api(header = "math.h")]
+pub extern "C" fn nearbyintf(x: f32) -> f32 {
+    libm::rintf(x)
+}
+
+#[c_api(header = "math.h")]
+pub extern "C" fn ilogbf(x: f32) -> c_int {
+    libm::ilogbf(x)
+}
+
+#[c_api(header = "math.h")]
+pub unsafe extern "C" fn remquof(x: f32, y: f32, quotient: *mut c_int) -> f32 {
+    let (remainder, bits) = libm::remquof(x, y);
+    unsafe { quotient.write(bits) };
+    remainder
+}

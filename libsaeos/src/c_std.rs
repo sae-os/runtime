@@ -496,6 +496,11 @@ pub unsafe extern "C" fn strtoumax(
     unsafe { strtoull(text, end, base) as uintmax_t }
 }
 
+#[c_api(header = "inttypes.h")]
+pub extern "C" fn imaxabs(value: intmax_t) -> intmax_t {
+    value.wrapping_abs()
+}
+
 fn exponent_end(bytes: &[u8], start: usize) -> Option<(usize, i32)> {
     let negative = bytes.get(start) == Some(&b'-');
     let mut cursor = start + usize::from(matches!(bytes.get(start), Some(b'-' | b'+')));
