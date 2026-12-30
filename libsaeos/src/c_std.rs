@@ -460,6 +460,21 @@ pub(crate) fn run_exit_handlers() {
 
 #[c_api(header = "stdlib.h")]
 pub extern "C" fn abort() -> ! {
+    use crate::{
+        raw,
+        signal::{self, Disposition, MaskHow, SignalSet},
+    };
+    const SIGABRT: c_int = crate::c_types::SIGABRT;
+
+    let abort_only = SignalSet::EMPTY.with(SIGABRT);
+    // First let a handler run. If it returns, or if the signal was ignored,
+    // raise it again with the default action, which ends the process.
+    for _ in 0..2 {
+        let _ = signal::mask(MaskHow::Unblock, Some(abort_only));
+        raw::tgkill(raw::getpid(), raw::gettid(), SIGABRT);
+        let _ = signal::set_action(SIGABRT, Disposition::Default, SignalSet::EMPTY);
+    }
+    // Only a kernel without SIGABRT gets here.
     unsafe { core::arch::asm!("ud2", options(noreturn)) }
 }
 
