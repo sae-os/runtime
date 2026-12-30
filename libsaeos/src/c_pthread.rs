@@ -1,14 +1,14 @@
 //! Joinable POSIX thread subset used by OpenSSL. Handles are SAEOS ABI values.
 #![allow(non_camel_case_types, dead_code, clippy::missing_safety_doc)]
 use crate::{
-    sync::{Condvar, Mutex},
+    sync::{Condvar, Mutex, RawMutex},
     thread,
 };
 use alloc::{boxed::Box, vec::Vec};
 use core::{
     ffi::{c_int, c_void},
     ptr,
-    sync::atomic::{AtomicUsize, Ordering},
+    sync::atomic::{AtomicI32, AtomicUsize, Ordering},
 };
 use saeos_c_api_macros::c_api;
 
@@ -76,15 +76,25 @@ unsafe fn destroy<T>(p: *mut usize) -> c_int {
     }
     0
 }
+// Only the holder writes `owner` and `depth`. Another thread may read `owner`
+// at any time, but it can only ever find its own value there if it holds `raw`.
 #[derive(Default)]
-struct LockState {
-    owner: usize,
-    depth: usize,
-    kind: c_int,
-}
 struct CMutex {
-    state: Mutex<LockState>,
-    changed: Condvar,
+    raw: RawMutex,
+    owner: AtomicUsize,
+    depth: AtomicUsize,
+    kind: AtomicI32,
+}
+// The thread pointer names a live thread without a system call. A forked child
+// keeps it, so the child can release a mutex its parent's thread held.
+fn owner_id() -> usize {
+    let id: usize;
+    // SAFETY: the first word of every thread control block is its own address.
+    unsafe {
+        core::arch::asm!("mov {}, fs:[0]", out(reg) id,
+            options(nostack, readonly, preserves_flags))
+    };
+    id
 }
 #[derive(Default)]
 struct CCond {
@@ -147,7 +157,7 @@ pub unsafe extern "C" fn pthread_mutex_init(
         return 22;
     }
     let m = CMutex::default();
-    m.state.lock().kind = kind;
+    m.kind.store(kind, Ordering::Relaxed);
     let Ok(m) = Box::try_new(m) else {
         return 12;
     };
@@ -156,28 +166,27 @@ pub unsafe extern "C" fn pthread_mutex_init(
 }
 unsafe fn lock(p: *mut pthread_mutex_t, try_only: bool) -> c_int {
     let m = get!(CMutex, p);
-    let mut s = m.state.lock();
-    let id = pthread_self();
-    if s.owner == id {
-        if s.kind == 1 {
-            let Some(depth) = s.depth.checked_add(1) else {
-                return 11;
-            };
-            s.depth = depth;
-            return 0;
-        }
-        if s.kind == 2 {
-            return if try_only { 16 } else { 35 };
+    let id = owner_id();
+    if m.owner.load(Ordering::Relaxed) == id {
+        match m.kind.load(Ordering::Relaxed) {
+            1 => {
+                let Some(depth) = m.depth.load(Ordering::Relaxed).checked_add(1) else {
+                    return 11;
+                };
+                m.depth.store(depth, Ordering::Relaxed);
+                return 0;
+            }
+            2 => return if try_only { 16 } else { 35 },
+            _ => {}
         }
     }
-    while s.owner != 0 {
-        if try_only {
-            return 16;
-        }
-        s = m.changed.wait(s);
+    if !try_only {
+        m.raw.lock();
+    } else if !m.raw.try_lock() {
+        return 16;
     }
-    s.owner = id;
-    s.depth = 1;
+    m.owner.store(id, Ordering::Relaxed);
+    m.depth.store(1, Ordering::Relaxed);
     0
 }
 #[c_api(header = "pthread.h")]
@@ -191,20 +200,21 @@ pub unsafe extern "C" fn pthread_mutex_trylock(p: *mut pthread_mutex_t) -> c_int
 #[c_api(header = "pthread.h")]
 pub unsafe extern "C" fn pthread_mutex_unlock(p: *mut pthread_mutex_t) -> c_int {
     let m = get!(CMutex, p);
-    let mut s = m.state.lock();
-    if s.owner != pthread_self() {
+    if m.owner.load(Ordering::Relaxed) != owner_id() {
         return 1;
     }
-    s.depth -= 1;
-    if s.depth == 0 {
-        s.owner = 0;
-        m.changed.notify_one();
+    let depth = m.depth.load(Ordering::Relaxed) - 1;
+    m.depth.store(depth, Ordering::Relaxed);
+    if depth == 0 {
+        m.owner.store(0, Ordering::Relaxed);
+        // The next holder may free the mutex, so touch nothing after this.
+        m.raw.unlock();
     }
     0
 }
 #[c_api(header = "pthread.h")]
 pub unsafe extern "C" fn pthread_mutex_destroy(p: *mut pthread_mutex_t) -> c_int {
-    if unsafe { atom(p) }.load(Ordering::Acquire) != 0 && get!(CMutex, p).state.lock().owner != 0 {
+    if unsafe { atom(p) }.load(Ordering::Acquire) != 0 && !get!(CMutex, p).raw.try_lock() {
         return 16;
     }
     unsafe { destroy::<CMutex>(p) }
@@ -558,14 +568,6 @@ pub unsafe extern "C" fn pthread_join(id: pthread_t, result: *mut *mut c_void) -
     0
 }
 
-impl Default for CMutex {
-    fn default() -> Self {
-        Self {
-            state: Mutex::new(LockState::default()),
-            changed: Condvar::new(),
-        }
-    }
-}
 impl Default for CRw {
     fn default() -> Self {
         Self {
