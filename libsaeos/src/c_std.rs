@@ -398,6 +398,7 @@ enum ExitHandler {
         function: unsafe extern "C" fn(*mut c_void),
         argument: usize,
         /// The object that `__cxa_finalize` runs this for.
+        #[cfg_attr(not(feature = "shared-libc"), allow(dead_code))]
         dso: usize,
     },
 }

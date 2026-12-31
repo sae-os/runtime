@@ -278,22 +278,22 @@ pub unsafe extern "C" fn socketpair(
 
 #[c_api(header = "sys/socket.h")]
 pub unsafe extern "C" fn sendmsg(fd: c_int, msg: *const Msghdr, flags: c_int) -> isize {
-    c_result(unsafe { raw::syscall3(nr::SENDMSG, fd as u64, msg as u64, flags as u64) }) as isize
+    c_result(unsafe { raw::syscall3(nr::SENDMSG, fd as u64, msg as u64, flags as u64) })
 }
 
 #[c_api(header = "sys/socket.h")]
 pub unsafe extern "C" fn recvmsg(fd: c_int, msg: *mut Msghdr, flags: c_int) -> isize {
-    c_result(unsafe { raw::syscall3(nr::RECVMSG, fd as u64, msg as u64, flags as u64) }) as isize
+    c_result(unsafe { raw::syscall3(nr::RECVMSG, fd as u64, msg as u64, flags as u64) })
 }
 
 #[c_api(header = "sys/uio.h")]
 pub unsafe extern "C" fn readv(fd: c_int, iov: *const Iovec, iovcnt: c_int) -> isize {
-    c_result(unsafe { raw::syscall3(nr::READV, fd as u64, iov as u64, iovcnt as u64) }) as isize
+    c_result(unsafe { raw::syscall3(nr::READV, fd as u64, iov as u64, iovcnt as u64) })
 }
 
 #[c_api(header = "sys/uio.h")]
 pub unsafe extern "C" fn writev(fd: c_int, iov: *const Iovec, iovcnt: c_int) -> isize {
-    c_result(unsafe { raw::syscall3(nr::WRITEV, fd as u64, iov as u64, iovcnt as u64) }) as isize
+    c_result(unsafe { raw::syscall3(nr::WRITEV, fd as u64, iov as u64, iovcnt as u64) })
 }
 
 // --- flock, clock_getres, mkostemp ---

@@ -693,7 +693,13 @@ pub unsafe extern "C" fn vfscanf(
         return -1;
     }
     let mut buf = [0u8; 4096];
-    let got = unsafe { crate::c_stdio::fgets(buf.as_mut_ptr().cast::<c_char>(), buf.len() as c_int, stream) };
+    let got = unsafe {
+        crate::c_stdio::fgets(
+            buf.as_mut_ptr().cast::<c_char>(),
+            buf.len() as c_int,
+            stream,
+        )
+    };
     if got.is_null() {
         return -1;
     }
@@ -704,7 +710,7 @@ pub unsafe extern "C" fn vfscanf(
 pub unsafe extern "C" fn fscanf(
     stream: *mut crate::c_stdio::File,
     spec: *const c_char,
-    args: ...,
+    args: ...
 ) -> c_int {
     unsafe { vfscanf(stream, spec, args) }
 }

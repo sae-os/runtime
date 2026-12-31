@@ -495,7 +495,7 @@ pub unsafe extern "C" fn strftime(
     format: *const c_char,
     date: *const CalendarTime,
 ) -> usize {
-    use alloc::format;
+    use alloc::{format, string::ToString};
     let date = unsafe { &*date };
     const WEEKDAY: [&str; 7] = [
         "Sunday",
@@ -563,10 +563,10 @@ pub unsafe extern "C" fn strftime(
             conversion = format.next();
         }
         let text = match conversion {
-            Some(b'a') => format!("{}", &weekday[..3]),
-            Some(b'A') => format!("{weekday}"),
-            Some(b'b' | b'h') => format!("{}", &month[..3]),
-            Some(b'B') => format!("{month}"),
+            Some(b'a') => weekday[..3].to_string(),
+            Some(b'A') => weekday.to_string(),
+            Some(b'b' | b'h') => month[..3].to_string(),
+            Some(b'B') => month.to_string(),
             Some(b'C') => format!("{:02}", year.div_euclid(100)),
             Some(b'D' | b'x') => format!(
                 "{:02}/{:02}/{:02}",
@@ -578,11 +578,11 @@ pub unsafe extern "C" fn strftime(
             Some(b'G') => format!("{iso_year:04}"),
             Some(b'g') => format!("{:02}", iso_year.rem_euclid(100)),
             Some(b'I') => format!("{hour12:02}"),
-            Some(b'n') => format!("\n"),
-            Some(b'p') => format!("{am_pm}"),
+            Some(b'n') => "\n".to_string(),
+            Some(b'p') => am_pm.to_string(),
             Some(b'R') => format!("{:02}:{:02}", date.tm_hour, date.tm_min),
             Some(b'r') => format!("{hour12:02}:{:02}:{:02} {am_pm}", date.tm_min, date.tm_sec),
-            Some(b't') => format!("\t"),
+            Some(b't') => "\t".to_string(),
             Some(b'u') => format!("{iso_weekday}"),
             Some(b'U') => format!("{:02}", (date.tm_yday + 7 - date.tm_wday) / 7),
             Some(b'W') => format!("{:02}", (date.tm_yday + 8 - iso_weekday) / 7),

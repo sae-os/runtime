@@ -12,7 +12,7 @@ static RAND_STATE: AtomicU32 = AtomicU32::new(1);
 
 #[c_api(header = "stdlib.h")]
 pub extern "C" fn srand(seed: core::ffi::c_uint) {
-    RAND_STATE.store(seed as u32, Ordering::Relaxed);
+    RAND_STATE.store(seed, Ordering::Relaxed);
 }
 
 /// The largest value `rand` returns.

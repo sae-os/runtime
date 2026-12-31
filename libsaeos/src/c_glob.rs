@@ -101,7 +101,11 @@ impl Search {
             let mut bytes = part.iter();
             while let Some(&byte) = bytes.next() {
                 let escaped = byte == b'\\' && self.escape();
-                path.push(if escaped { *bytes.next().unwrap_or(&byte) } else { byte });
+                path.push(if escaped {
+                    *bytes.next().unwrap_or(&byte)
+                } else {
+                    byte
+                });
             }
         }
         if !path.is_empty() {
@@ -119,9 +123,9 @@ impl Search {
             if error == Errno::ENOENT || error == Errno::ENOTDIR {
                 return Ok(());
             }
-            let stop = self
-                .on_error
-                .is_some_and(|report| unsafe { report(name.as_ptr().cast(), error.0 as c_int) } != 0);
+            let stop = self.on_error.is_some_and(
+                |report| unsafe { report(name.as_ptr().cast(), error.0 as c_int) } != 0,
+            );
             return if stop || self.flags & GLOB_ERR != 0 {
                 Err(())
             } else {
@@ -222,7 +226,11 @@ pub unsafe extern "C" fn glob(
 ) -> c_int {
     let output = unsafe { &mut *pglob };
     let original = unsafe { CStr::from_ptr(pattern) }.to_bytes();
-    let offset = if flags & GLOB_DOOFFS != 0 { output.gl_offs } else { 0 };
+    let offset = if flags & GLOB_DOOFFS != 0 {
+        output.gl_offs
+    } else {
+        0
+    };
     if flags & GLOB_APPEND == 0 {
         output.gl_pathc = 0;
         output.gl_pathv = ptr::null_mut();

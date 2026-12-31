@@ -92,9 +92,10 @@ impl Framebuffer {
     /// the pixels are already visible.
     pub fn present(&self, x: usize, y: usize, width: usize, height: usize) -> Result<()> {
         let mut bytes = [0u8; 16];
-        for (chunk, value) in bytes.chunks_exact_mut(4).zip([x, y, width, height]) {
+        let (chunks, _) = bytes.as_chunks_mut();
+        for (chunk, value) in chunks.iter_mut().zip([x, y, width, height]) {
             let value = u32::try_from(value).map_err(|_| Errno::EINVAL)?;
-            chunk.copy_from_slice(&value.to_le_bytes());
+            *chunk = value.to_le_bytes();
         }
         check(raw::ioctl(self.fd, SAEOS_FB_PRESENT, bytes.as_ptr() as u64))?;
         Ok(())

@@ -128,7 +128,9 @@ pub fn resolve_in_slice(image: &[u8], name: &str) -> Option<usize> {
         if nbuckets == 0 || bloom_size == 0 {
             return None;
         }
-        let buckets_off = gnu_hash.checked_add(16)?.checked_add(bloom_size.checked_mul(8)?)?;
+        let buckets_off = gnu_hash
+            .checked_add(16)?
+            .checked_add(bloom_size.checked_mul(8)?)?;
         let chains_off = buckets_off.checked_add(nbuckets.checked_mul(4)?)?;
         let mut max_sym = 0usize;
         for b in 0..nbuckets {
@@ -243,6 +245,10 @@ pub fn base() -> usize {
     VDSO_BASE.load(Ordering::Acquire)
 }
 
+/// Call the vDSO, or return `None` if it lacks this function.
+///
+/// # Safety
+/// `tp` must be valid for writing a `timespec`.
 #[inline]
 pub unsafe fn clock_gettime(clk_id: i32, tp: *mut c_void) -> Option<i64> {
     let addr = FN_CLOCK_GETTIME.load(Ordering::Acquire);
@@ -253,6 +259,11 @@ pub unsafe fn clock_gettime(clk_id: i32, tp: *mut c_void) -> Option<i64> {
     Some(unsafe { f(clk_id, tp) })
 }
 
+/// Call the vDSO, or return `None` if it lacks this function.
+///
+/// # Safety
+/// `tv` must be null or valid for writing a `timeval`, and `tz` null or valid
+/// for writing a `timezone`.
 #[inline]
 pub unsafe fn gettimeofday(tv: *mut c_void, tz: *mut c_void) -> Option<i64> {
     let addr = FN_GETTIMEOFDAY.load(Ordering::Acquire);
@@ -263,6 +274,10 @@ pub unsafe fn gettimeofday(tv: *mut c_void, tz: *mut c_void) -> Option<i64> {
     Some(unsafe { f(tv, tz) })
 }
 
+/// Call the vDSO, or return `None` if it lacks this function.
+///
+/// # Safety
+/// `tloc` must be null or valid for writing.
 #[inline]
 pub unsafe fn time(tloc: *mut i64) -> Option<i64> {
     let addr = FN_TIME.load(Ordering::Acquire);
@@ -273,6 +288,10 @@ pub unsafe fn time(tloc: *mut i64) -> Option<i64> {
     Some(unsafe { f(tloc) })
 }
 
+/// Call the vDSO, or return `None` if it lacks this function.
+///
+/// # Safety
+/// `cpu` and `node` must each be null or valid for writing.
 #[inline]
 pub unsafe fn getcpu(cpu: *mut u32, node: *mut u32) -> Option<i64> {
     let addr = FN_GETCPU.load(Ordering::Acquire);

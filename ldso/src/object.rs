@@ -171,7 +171,8 @@ impl Object {
                 .find(|h| h.kind == DYNAMIC)
                 .ok_or(BAD)?
                 .addr;
-            obj.public = inspect::Public::new(&soname, base, base.checked_add(dyn_addr).ok_or(BAD)?)?;
+            obj.public =
+                inspect::Public::new(&soname, base, base.checked_add(dyn_addr).ok_or(BAD)?)?;
             obj.path = soname;
         }
         Ok(obj)

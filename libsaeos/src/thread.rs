@@ -104,6 +104,7 @@ impl<T> JoinHandle<T> {
     /// Whether the thread is gone, so that [`JoinHandle::join`] will not block.
     /// The kernel sets the word before the thread first runs and clears it
     /// once the thread can no longer return to user mode.
+    #[cfg(feature = "c-runtime")]
     pub(crate) fn finished(&self) -> bool {
         unsafe { &(*self.state).tid_futex }.load(Ordering::Acquire) == 0
     }

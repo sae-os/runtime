@@ -1299,12 +1299,12 @@ pub unsafe extern "C" fn initgroups(user: *const c_char, group: gid_t) -> c_int 
     };
     let mut gids = Vec::new();
     gids.push(group);
-    if let Ok(accounts) = crate::accounts::Accounts::load() {
-        if let Some(account) = accounts.user(username) {
-            for gid in accounts.supplementary_groups(account) {
-                if !gids.contains(&gid) {
-                    gids.push(gid);
-                }
+    if let Ok(accounts) = crate::accounts::Accounts::load()
+        && let Some(account) = accounts.user(username)
+    {
+        for gid in accounts.supplementary_groups(account) {
+            if !gids.contains(&gid) {
+                gids.push(gid);
             }
         }
     }

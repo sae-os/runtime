@@ -285,7 +285,7 @@ pub unsafe extern "C" fn ppoll(
             return -1;
         }
         let sec_ms = (t.tv_sec as u64).saturating_mul(1000);
-        let nsec_ms = ((t.tv_nsec as u64) + 999_999) / 1_000_000;
+        let nsec_ms = (t.tv_nsec as u64).div_ceil(1_000_000);
         sec_ms.saturating_add(nsec_ms).min(c_int::MAX as u64) as c_int
     };
     let mut old_mask: sigset_t = 0;
