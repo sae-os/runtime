@@ -119,7 +119,9 @@ impl<T: ?Sized> Mutex<T> {
     }
 
     pub fn try_lock(&self) -> Option<MutexGuard<'_, T>> {
-        self.raw.try_lock().then_some(MutexGuard {
+        // Not `then_some`: it would build a guard after a failure too, and
+        // dropping that guard would release the holder's lock.
+        self.raw.try_lock().then(|| MutexGuard {
             mutex: self,
             _marker: PhantomData,
         })
