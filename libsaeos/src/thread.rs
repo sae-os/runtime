@@ -1,7 +1,7 @@
 //! Preemptive userspace threads (`spawn`, `JoinHandle`, `current_tid`,
 //! `yield_now`).
 //!
-//! Each spawned thread gets a 128 KiB stack preceded by a 4 KiB `PROT_NONE`
+//! Each spawned thread gets a 2 MiB stack, mapped on first use, preceded by a 4 KiB `PROT_NONE`
 //! guard page and its own Variant II TLS block (giving it an isolated `errno`
 //! and `#[thread_local]` statics).
 
@@ -13,7 +13,7 @@ use core::cell::UnsafeCell;
 use core::sync::atomic::{AtomicU32, Ordering, fence};
 
 const PAGE_SIZE: u64 = 4096;
-const DEFAULT_STACK_SIZE: u64 = 128 * 1024;
+pub(crate) const DEFAULT_STACK_SIZE: u64 = 2 << 20;
 const GUARD_SIZE: u64 = PAGE_SIZE;
 
 const THREAD_CLONE_FLAGS: u64 = raw::CLONE_VM
@@ -152,11 +152,13 @@ where
     F: FnOnce() -> T + Send + 'static,
     T: Send + 'static,
 {
-    spawn_inner(f, None)
+    spawn_inner(f, DEFAULT_STACK_SIZE, None)
 }
 
+/// `stack_size` is a multiple of the page size.
 fn spawn_inner<F, T>(
     f: F,
+    stack_size: u64,
     publish_exit: Option<unsafe fn(*mut core::ffi::c_void, usize)>,
 ) -> Result<JoinHandle<T>>
 where
@@ -167,7 +169,7 @@ where
     if crate::test_hooks::thread_stage(1) {
         return Err(Errno::ENOMEM);
     }
-    let stack_len = GUARD_SIZE + DEFAULT_STACK_SIZE;
+    let stack_len = GUARD_SIZE + stack_size;
     let mapped = raw::mmap_anonymous(0, stack_len, raw::PROT_READ | raw::PROT_WRITE, 0);
     if mapped <= 0 {
         return Err(Errno::ENOMEM);
@@ -287,6 +289,7 @@ static mut C_EXIT: Option<(*mut core::ffi::c_void, ExitPublisher)> = None;
 pub(crate) fn spawn_c(
     start: extern "C" fn(*mut core::ffi::c_void) -> *mut core::ffi::c_void,
     arg: usize,
+    stack_size: u64,
 ) -> Result<JoinHandle<usize>> {
     unsafe fn publish(state: *mut core::ffi::c_void, value: usize) {
         unsafe { *(*state.cast::<JoinState<usize>>()).result.get() = Some(value) };
@@ -299,6 +302,7 @@ pub(crate) fn spawn_c(
             }
             start(arg as *mut core::ffi::c_void) as usize
         },
+        stack_size,
         Some(publish),
     )
 }

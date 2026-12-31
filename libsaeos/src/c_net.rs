@@ -80,6 +80,12 @@ pub const AF_INET: c_int = 2;
 #[c_api(header = "sys/socket.h")]
 pub const AF_INET6: c_int = 10;
 #[c_api(header = "sys/socket.h")]
+pub const PF_INET: c_int = AF_INET;
+#[c_api(header = "sys/socket.h")]
+pub const PF_INET6: c_int = AF_INET6;
+#[c_api(header = "sys/socket.h")]
+pub const AF_MAX: c_int = 46;
+#[c_api(header = "sys/socket.h")]
 pub const SOCK_STREAM: c_int = 1;
 #[c_api(header = "sys/socket.h")]
 pub const SOCK_DGRAM: c_int = 2;
@@ -96,6 +102,16 @@ pub const SO_ERROR: c_int = 4;
 #[c_api(header = "sys/socket.h")]
 pub const SO_REUSEADDR: c_int = 2;
 #[c_api(header = "sys/socket.h")]
+pub const SO_BROADCAST: c_int = 6;
+#[c_api(header = "sys/socket.h")]
+pub const SO_SNDBUF: c_int = 7;
+#[c_api(header = "sys/socket.h")]
+pub const SO_RCVBUF: c_int = 8;
+#[c_api(header = "sys/socket.h")]
+pub const SO_RCVTIMEO: c_int = 20;
+#[c_api(header = "sys/socket.h")]
+pub const SO_SNDTIMEO: c_int = 21;
+#[c_api(header = "sys/socket.h")]
 pub const SO_KEEPALIVE: c_int = 9;
 #[c_api(header = "sys/socket.h")]
 pub const SOMAXCONN: c_int = 128;
@@ -105,6 +121,10 @@ pub const SHUT_RD: c_int = 0;
 pub const SHUT_WR: c_int = 1;
 #[c_api(header = "sys/socket.h")]
 pub const SHUT_RDWR: c_int = 2;
+#[c_api(header = "sys/socket.h")]
+pub const MSG_PEEK: c_int = 2;
+#[c_api(header = "sys/socket.h")]
+pub const MSG_TRUNC: c_int = 32;
 #[c_api(header = "sys/socket.h")]
 pub const MSG_DONTWAIT: c_int = 64;
 #[c_api(header = "sys/socket.h")]
@@ -116,6 +136,10 @@ pub const IPPROTO_TCP: c_int = 6;
 #[c_api(header = "netinet/in.h")]
 pub const IPPROTO_UDP: c_int = 17;
 #[c_api(header = "netinet/in.h")]
+pub const IPPROTO_IPV6: c_int = 41;
+#[c_api(header = "netinet/in.h")]
+pub const IPV6_V6ONLY: c_int = 26;
+#[c_api(header = "netinet/in.h")]
 pub const INADDR_ANY: c_int = 0;
 #[c_api(header = "netinet/in.h")]
 pub const INADDR_LOOPBACK: c_int = 2130706433;
@@ -123,6 +147,8 @@ pub const INADDR_LOOPBACK: c_int = 2130706433;
 pub const TCP_NODELAY: c_int = 1;
 #[c_api(header = "poll.h")]
 pub const POLLIN: c_int = 1;
+#[c_api(header = "poll.h")]
+pub const POLLPRI: c_int = 2;
 #[c_api(header = "poll.h")]
 pub const POLLOUT: c_int = 4;
 #[c_api(header = "poll.h")]
@@ -145,6 +171,8 @@ pub const AI_NUMERICSERV: c_int = 1024;
 pub const NI_NUMERICHOST: c_int = 1;
 #[c_api(header = "netdb.h")]
 pub const NI_NUMERICSERV: c_int = 2;
+#[c_api(header = "netdb.h")]
+pub const NI_NAMEREQD: c_int = 8;
 #[c_api(header = "netdb.h")]
 pub const NI_MAXHOST: c_int = 1025;
 #[c_api(header = "netdb.h")]
@@ -171,6 +199,8 @@ pub const EAI_SYSTEM: c_int = -11;
 pub const EAI_OVERFLOW: c_int = -12;
 #[c_api(header = "arpa/inet.h")]
 pub const INET_ADDRSTRLEN: c_int = 16;
+#[c_api(header = "arpa/inet.h")]
+pub const INET6_ADDRSTRLEN: c_int = 46;
 #[c_api(header = "sys/ioctl.h")]
 pub const FIONBIO: c_int = 21537;
 #[c_api(header = "sys/socket.h")]
@@ -219,6 +249,52 @@ pub unsafe extern "C" fn accept4(
             [fd as u64, addr as u64, len as u64, flags as u64, 0, 0],
         )
     }) as c_int
+}
+#[c_api(header = "sys/socket.h")]
+pub unsafe extern "C" fn sendto(
+    fd: c_int,
+    data: *const c_void,
+    size: usize,
+    flags: c_int,
+    addr: *const Sockaddr,
+    len: socklen_t,
+) -> isize {
+    c_result(unsafe {
+        raw::syscall6(
+            44,
+            [
+                fd as u64,
+                data as u64,
+                size as u64,
+                flags as u64,
+                addr as u64,
+                len as u64,
+            ],
+        )
+    })
+}
+#[c_api(header = "sys/socket.h")]
+pub unsafe extern "C" fn recvfrom(
+    fd: c_int,
+    data: *mut c_void,
+    size: usize,
+    flags: c_int,
+    addr: *mut Sockaddr,
+    len: *mut socklen_t,
+) -> isize {
+    c_result(unsafe {
+        raw::syscall6(
+            45,
+            [
+                fd as u64,
+                data as u64,
+                size as u64,
+                flags as u64,
+                addr as u64,
+                len as u64,
+            ],
+        )
+    })
 }
 #[c_api(header = "sys/socket.h")]
 pub unsafe extern "C" fn setsockopt(

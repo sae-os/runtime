@@ -1,6 +1,6 @@
 //! Shared printf parser for descriptor streams and bounded C strings.
 
-#![allow(clippy::missing_safety_doc)]
+#![allow(clippy::missing_safety_doc, non_camel_case_types)]
 
 use crate::c::c_bytes;
 use crate::c_stdio::{File, stdout, write_formatted};
@@ -9,6 +9,8 @@ use alloc::{format, string::String, vec::Vec};
 use core::ffi::{VaList, c_char, c_int, c_void};
 use core::ptr;
 use saeos_c_api_macros::c_api;
+
+type wchar_t = i32;
 
 enum Destination {
     Stream(Vec<u8>),
@@ -397,7 +399,10 @@ unsafe fn format(
             }
             b's' => {
                 let pointer = unsafe { args.next_arg::<*const c_char>() };
-                if pointer.is_null() {
+                if matches!(spec.length, Length::Wide) && !pointer.is_null() {
+                    let text = unsafe { utf8(pointer.cast(), spec.precision) }?;
+                    output.field(&spec, b"", &text, 0, false)?;
+                } else if pointer.is_null() {
                     let bytes = b"(null)";
                     let length = spec.precision.unwrap_or(bytes.len()).min(bytes.len());
                     output.field(&spec, b"", &bytes[..length], 0, false)?;
@@ -477,6 +482,80 @@ pub unsafe extern "C" fn vsprintf(
 #[c_api(header = "stdio.h")]
 pub unsafe extern "C" fn sprintf(buffer: *mut c_char, spec: *const c_char, args: ...) -> c_int {
     unsafe { vsprintf(buffer, spec, args) }
+}
+
+/// The UTF-8 form of a wide string, of at most `limit` bytes.
+unsafe fn utf8(input: *const wchar_t, limit: Option<usize>) -> Result<Vec<u8>, Errno> {
+    let mut text = Vec::new();
+    for index in 0.. {
+        // Without a terminator the string may end where the limit is reached.
+        if limit.is_some_and(|limit| text.len() >= limit) {
+            break;
+        }
+        let value = unsafe { input.add(index).read() };
+        if value == 0 {
+            break;
+        }
+        let character = char::from_u32(value as u32).ok_or(Errno::EILSEQ)?;
+        let mut buffer = [0; 4];
+        let bytes = character.encode_utf8(&mut buffer).as_bytes();
+        if limit.is_some_and(|limit| text.len() + bytes.len() > limit) {
+            break;
+        }
+        text.try_reserve(bytes.len()).map_err(|_| Errno::ENOMEM)?;
+        text.extend_from_slice(bytes);
+    }
+    Ok(text)
+}
+
+/// Formats as UTF-8, so field widths count bytes.
+#[c_api(header = "wchar.h")]
+pub unsafe extern "C" fn vswprintf(
+    buffer: *mut wchar_t,
+    size: usize,
+    spec: *const wchar_t,
+    args: VaList<'_>,
+) -> c_int {
+    let mut output = Output {
+        destination: Destination::Stream(Vec::new()),
+        count: 0,
+    };
+    let status =
+        unsafe { utf8(spec, None) }.and_then(|spec| unsafe { format(&mut output, &spec, args) });
+    let Destination::Stream(data) = output.destination else {
+        unreachable!()
+    };
+    let text = match status.and_then(|()| core::str::from_utf8(&data).or(Err(Errno::EILSEQ))) {
+        Ok(text) => text,
+        Err(error) => return result(Err(error), 0),
+    };
+    let capacity = size.saturating_sub(1);
+    let mut count = 0;
+    for character in text.chars() {
+        if count < capacity {
+            unsafe { buffer.add(count).write(character as wchar_t) };
+        }
+        count += 1;
+    }
+    if size != 0 {
+        unsafe { buffer.add(count.min(capacity)).write(0) };
+    }
+    // Unlike snprintf, a result that does not fit is an error.
+    if count < size {
+        count as c_int
+    } else {
+        result(Err(Errno::EOVERFLOW), 0)
+    }
+}
+
+#[c_api(header = "wchar.h")]
+pub unsafe extern "C" fn swprintf(
+    buffer: *mut wchar_t,
+    size: usize,
+    spec: *const wchar_t,
+    args: ...
+) -> c_int {
+    unsafe { vswprintf(buffer, size, spec, args) }
 }
 
 #[c_api(header = "stdio.h")]

@@ -109,6 +109,28 @@ pub unsafe extern "C" fn strtok(text: *mut c_char, delimiters: *const c_char) ->
     token
 }
 
+#[c_api(header = "string.h")]
+pub unsafe extern "C" fn strsep(text: *mut *mut c_char, delimiters: *const c_char) -> *mut c_char {
+    let start = unsafe { *text };
+    if start.is_null() {
+        return start;
+    }
+    let delimiters = unsafe { core::ffi::CStr::from_ptr(delimiters) }.to_bytes();
+    let mut cursor = start;
+    unsafe {
+        while *cursor != 0 && !delimiters.contains(&(*cursor as u8)) {
+            cursor = cursor.add(1);
+        }
+        if *cursor == 0 {
+            *text = ptr::null_mut();
+        } else {
+            *cursor = 0;
+            *text = cursor.add(1);
+        }
+    }
+    start
+}
+
 #[c_api(header = "pwd.h")]
 pub unsafe extern "C" fn getpwnam_r(
     name: *const c_char,

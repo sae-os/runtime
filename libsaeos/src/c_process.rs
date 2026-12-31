@@ -19,6 +19,12 @@ pub extern "C" fn fork() -> pid_t {
     c_result(raw::fork()) as pid_t
 }
 
+/// The child gets a copy of the memory, which the standard allows.
+#[c_api(header = "unistd.h")]
+pub extern "C" fn vfork() -> pid_t {
+    fork()
+}
+
 #[c_api(header = "sys/wait.h")]
 pub unsafe extern "C" fn waitpid(pid: pid_t, status: *mut c_int, options: c_int) -> pid_t {
     c_result(unsafe {
@@ -789,10 +795,85 @@ pub unsafe extern "C" fn sigwait(set: *const sigset_t, sig: *mut c_int) -> c_int
     if set.is_null() || sig.is_null() {
         return Errno::EINVAL.0 as c_int;
     }
-    unsafe {
-        sig.write(0);
+    loop {
+        let number = unsafe { sigtimedwait(set, ptr::null_mut(), ptr::null()) };
+        if number > 0 {
+            unsafe { sig.write(number) };
+            return 0;
+        }
+        if errno() != Errno::EINTR {
+            return errno().0 as c_int;
+        }
     }
-    0
+}
+
+/// Takes one of the signals in `set`, which the caller has blocked, through a
+/// signalfd. Without a timeout it waits forever. The kernel gives only the
+/// number, so the rest of `info` is zero.
+#[c_api(header = "signal.h")]
+pub unsafe extern "C" fn sigtimedwait(
+    set: *const sigset_t,
+    info: *mut Siginfo,
+    timeout: *const Timespec,
+) -> c_int {
+    const FLAGS: c_int = 0o2004000; // SFD_CLOEXEC | SFD_NONBLOCK
+    let fd = unsafe { crate::c_event::signalfd(-1, set, FLAGS) };
+    if fd < 0 {
+        return -1;
+    }
+    let mut poll = crate::c_net::Pollfd {
+        fd,
+        events: crate::c_net::POLLIN as i16,
+        revents: 0,
+    };
+    // struct signalfd_siginfo
+    let mut record = [0u8; 128];
+    let result = loop {
+        let ready = unsafe { crate::c_net::ppoll(&mut poll, 1, timeout, ptr::null()) };
+        if ready < 0 {
+            break Err(errno());
+        }
+        match raw::read(fd as u32, &mut record) {
+            n if n == record.len() as i64 => break Ok(()),
+            // Another thread may have taken the signal.
+            n if n == -i64::from(Errno::EAGAIN.0) && ready > 0 && timeout.is_null() => {}
+            n if n < 0 => break Err(Errno(-n as i32)),
+            _ => break Err(Errno::EIO),
+        }
+    };
+    raw::close(fd as u32);
+    let field = |index: usize| {
+        let at = index * 4;
+        c_int::from_ne_bytes([record[at], record[at + 1], record[at + 2], record[at + 3]])
+    };
+    match result {
+        Ok(()) => {
+            let number = field(0);
+            if !info.is_null() {
+                unsafe {
+                    info.write(Siginfo {
+                        si_signo: number,
+                        si_errno: field(1),
+                        si_code: field(2),
+                        si_pid: field(3),
+                        si_uid: field(4) as uid_t,
+                        si_status: field(10),
+                        si_addr: ptr::null_mut(),
+                    })
+                };
+            }
+            number
+        }
+        Err(error) => {
+            set_errno(error);
+            -1
+        }
+    }
+}
+
+#[c_api(header = "signal.h")]
+pub unsafe extern "C" fn sigwaitinfo(set: *const sigset_t, info: *mut Siginfo) -> c_int {
+    unsafe { sigtimedwait(set, info, ptr::null()) }
 }
 
 #[c_api(header = "unistd.h")]
@@ -894,6 +975,40 @@ pub extern "C" fn sysconf(query: c_int) -> core::ffi::c_long {
             -1
         }
     }
+}
+
+#[c_api(header = "sched.h")]
+pub const SCHED_OTHER: c_int = 0;
+#[c_api(header = "sched.h")]
+pub const SCHED_FIFO: c_int = 1;
+#[c_api(header = "sched.h")]
+pub const SCHED_RR: c_int = 2;
+
+#[c_api(header = "sched.h", name = "sched_param")]
+#[repr(C)]
+pub struct SchedParam {
+    pub sched_priority: c_int,
+}
+
+fn priority_limit(policy: c_int, realtime: c_int) -> c_int {
+    match policy {
+        SCHED_OTHER => 0,
+        SCHED_FIFO | SCHED_RR => realtime,
+        _ => {
+            set_errno(Errno::EINVAL);
+            -1
+        }
+    }
+}
+
+#[c_api(header = "sched.h")]
+pub extern "C" fn sched_get_priority_min(policy: c_int) -> c_int {
+    priority_limit(policy, 1)
+}
+
+#[c_api(header = "sched.h")]
+pub extern "C" fn sched_get_priority_max(policy: c_int) -> c_int {
+    priority_limit(policy, 99)
 }
 
 #[c_api(header = "sched.h")]

@@ -1,6 +1,7 @@
 //! POSIX thread subset. Handles are SAEOS ABI values.
 #![allow(non_camel_case_types, dead_code, clippy::missing_safety_doc)]
 use crate::{
+    c_process::{SCHED_FIFO, SCHED_OTHER, SCHED_RR, SchedParam},
     sync::{Condvar, Mutex, RawMutex},
     thread,
 };
@@ -26,6 +27,8 @@ pub type pthread_rwlock_t = usize;
 pub type pthread_once_t = usize;
 #[c_api(header = "pthread.h")]
 pub type pthread_mutexattr_t = c_int;
+/// Bit 0 is the detach state, the rest the stack size in pages. No size means
+/// the default one.
 #[c_api(header = "pthread.h")]
 pub type pthread_attr_t = c_int;
 #[c_api(header = "pthread.h")]
@@ -38,6 +41,8 @@ pub const PTHREAD_MUTEX_ERRORCHECK: c_int = 2;
 pub const PTHREAD_CREATE_JOINABLE: c_int = 0;
 #[c_api(header = "pthread.h")]
 pub const PTHREAD_CREATE_DETACHED: c_int = 1;
+#[c_api(header = "pthread.h")]
+pub const PTHREAD_STACK_MIN: c_int = 16384;
 
 unsafe fn atom<'a>(p: *mut usize) -> &'a AtomicUsize {
     unsafe { AtomicUsize::from_ptr(p) }
@@ -550,7 +555,8 @@ pub unsafe extern "C" fn pthread_create(
         return unsafe { (base.create)(p, a, start, arg) };
     }
 
-    let detached = !a.is_null() && unsafe { *a } == PTHREAD_CREATE_DETACHED;
+    let attr = if a.is_null() { 0 } else { unsafe { *a } };
+    let detached = attr & PTHREAD_CREATE_DETACHED != 0;
     reap_detached();
     #[cfg(feature = "shared-libc")]
     let mut entry = EntryPin(start as usize);
@@ -561,7 +567,7 @@ pub unsafe extern "C" fn pthread_create(
         return 12;
     }
     let arg = arg as usize;
-    match thread::spawn_c(start, arg) {
+    match thread::spawn_c(start, arg, stack_size(attr)) {
         Ok(handle) => {
             let id = handle.tid() as usize;
             #[cfg(feature = "shared-libc")]
@@ -679,7 +685,63 @@ pub unsafe extern "C" fn pthread_attr_setdetachstate(p: *mut pthread_attr_t, v: 
     if !matches!(v, PTHREAD_CREATE_JOINABLE | PTHREAD_CREATE_DETACHED) {
         return 22;
     }
-    unsafe { p.write(v) };
+    unsafe { p.write(*p & !PTHREAD_CREATE_DETACHED | v) };
+    0
+}
+fn stack_size(attr: pthread_attr_t) -> u64 {
+    match (attr >> 1) as u64 {
+        0 => thread::DEFAULT_STACK_SIZE,
+        pages => pages * 4096,
+    }
+}
+#[c_api(header = "pthread.h")]
+pub unsafe extern "C" fn pthread_attr_getdetachstate(
+    p: *const pthread_attr_t,
+    v: *mut c_int,
+) -> c_int {
+    unsafe { v.write(*p & PTHREAD_CREATE_DETACHED) };
+    0
+}
+#[c_api(header = "pthread.h")]
+pub unsafe extern "C" fn pthread_attr_setstacksize(p: *mut pthread_attr_t, size: usize) -> c_int {
+    if !(PTHREAD_STACK_MIN as usize..=1 << 40).contains(&size) {
+        return 22;
+    }
+    let pages = size.div_ceil(4096) as c_int;
+    unsafe { p.write(*p & PTHREAD_CREATE_DETACHED | pages << 1) };
+    0
+}
+#[c_api(header = "pthread.h")]
+pub unsafe extern "C" fn pthread_attr_getstacksize(
+    p: *const pthread_attr_t,
+    size: *mut usize,
+) -> c_int {
+    unsafe { size.write(stack_size(*p) as usize) };
+    0
+}
+/// All threads run under the one policy of the scheduler.
+#[c_api(header = "pthread.h")]
+pub unsafe extern "C" fn pthread_setschedparam(
+    _id: pthread_t,
+    policy: c_int,
+    param: *const SchedParam,
+) -> c_int {
+    match (policy, unsafe { (*param).sched_priority }) {
+        (SCHED_OTHER, 0) => 0,
+        (SCHED_FIFO | SCHED_RR, 1..=99) => 1,
+        _ => 22,
+    }
+}
+#[c_api(header = "pthread.h")]
+pub unsafe extern "C" fn pthread_getschedparam(
+    _id: pthread_t,
+    policy: *mut c_int,
+    param: *mut SchedParam,
+) -> c_int {
+    unsafe {
+        policy.write(SCHED_OTHER);
+        (*param).sched_priority = 0;
+    }
     0
 }
 
