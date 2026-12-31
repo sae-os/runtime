@@ -135,6 +135,19 @@ fn launch(account: &Account, groups: &[u32], term: &str, status_fd: Option<u32>)
         environment.push(format!("XDG_RUNTIME_DIR={path}"));
     }
     let environment: alloc::vec::Vec<_> = environment.iter().map(String::as_str).collect();
+    // Only the local desktop account on tty1 starts a live session.
+    // Keep the normal shell available on other VTs and on serial.
+    if account.name == "sae" && tty::tty_device_id(0) == Ok(1) {
+        let choice = fs::read_to_string("/etc/saeos/live-session").unwrap_or_default();
+        let program = match choice.trim() {
+            "sway" => Some("/usr/bin/sway"),
+            "hyprland" => Some("/usr/bin/start-hyprland"),
+            _ => None,
+        };
+        if let Some(program) = program {
+            let _ = process::exec(program, &[program], &environment);
+        }
+    }
     let shell_name = account.shell.rsplit('/').next().unwrap_or("sh");
     let login_name = format!("-{shell_name}");
     Err(process::exec(&account.shell, &[&login_name], &environment))
