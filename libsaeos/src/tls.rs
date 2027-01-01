@@ -94,7 +94,7 @@ mod local {
         let memory_size = TLS_MEMORY_SIZE.load(Ordering::Relaxed);
         let align = TLS_ALIGN.load(Ordering::Relaxed);
 
-        let layout = TlsLayout::compute(file_size, memory_size, align)?;
+        let layout = TlsLayout::compute(file_size, memory_size, align, template)?;
         let mapped = raw::mmap_anonymous(
             0,
             layout.total_map_size,

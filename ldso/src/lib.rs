@@ -187,12 +187,21 @@ fn auditor_policy() {
     assert!(audit_version(1) && audit_version(2) && !audit_version(0) && !audit_version(3));
 }
 
+/// The offset of a TLS block that begins at least `start` below the thread
+/// pointer. The block has the position of its template within the alignment, as
+/// the offsets of the linker expect that.
+pub fn static_end(start: usize, size: usize, align: usize, address: usize) -> Option<usize> {
+    let end = start.checked_add(size)?;
+    end.checked_add(address.wrapping_add(end).wrapping_neg() & (align - 1))
+}
+
 /// First fit in sorted half-open ranges of Variant II TLS offsets.
 pub fn static_slot(
     base: usize,
     reserve: usize,
     size: usize,
     align: usize,
+    address: usize,
     ranges: &[(usize, usize)],
 ) -> Option<(usize, usize)> {
     if size == 0 || !align.is_power_of_two() {
@@ -200,20 +209,22 @@ pub fn static_slot(
     }
     let mut start = base;
     for (i, &(lo, hi)) in ranges.iter().enumerate() {
-        let end = start.checked_add(size)?.checked_next_multiple_of(align)?;
+        let end = static_end(start, size, align, address)?;
         if end <= lo {
             return Some((i, end));
         }
         start = hi;
     }
-    let end = start.checked_add(size)?.checked_next_multiple_of(align)?;
+    let end = static_end(start, size, align, address)?;
     (end <= base.checked_add(reserve)?).then_some((ranges.len(), end))
 }
 #[test]
 fn late_tls_ranges() {
-    assert_eq!(static_slot(17, 64, 9, 16, &[]), Some((0, 32)));
-    assert_eq!(static_slot(17, 64, 9, 16, &[(23, 32)]), Some((1, 48)));
-    assert_eq!(static_slot(17, 64, 9, 16, &[(39, 48)]), Some((0, 32)));
-    assert_eq!(static_slot(17, 64, 65, 1, &[]), None);
-    assert_eq!(static_slot(17, 64, usize::MAX, 8, &[]), None);
+    assert_eq!(static_slot(17, 64, 9, 16, 0, &[]), Some((0, 32)));
+    assert_eq!(static_slot(17, 64, 9, 16, 0, &[(23, 32)]), Some((1, 48)));
+    assert_eq!(static_slot(17, 64, 9, 16, 0, &[(39, 48)]), Some((0, 32)));
+    assert_eq!(static_slot(17, 64, 9, 16, 0x4008, &[]), Some((0, 40)));
+    assert_eq!(static_end(0, 0x78, 16, 0x4171b8), Some(0x78));
+    assert_eq!(static_slot(17, 64, 65, 1, 0, &[]), None);
+    assert_eq!(static_slot(17, 64, usize::MAX, 8, 0, &[]), None);
 }

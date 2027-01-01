@@ -7,6 +7,7 @@ pub const TCB_SIZE: u64 = 64;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TlsLayout {
     pub file_size: u64,
+    /// How far below the thread pointer the block starts.
     pub block_size: u64,
     pub align: u64,
     pub total_map_size: u64,
@@ -15,11 +16,20 @@ pub struct TlsLayout {
 impl TlsLayout {
     /// Validate `PT_TLS` parameters and compute the anonymous mapping size.
     ///
+    /// The linker may place the template at any `address`. The block must have
+    /// the same position within the alignment, as the offsets of the linker
+    /// expect that.
+    ///
     /// Rejects non-power-of-two alignments (after treating `0` as `1`),
     /// `file_size > memory_size`, and arithmetic overflows. When `align > 4096`,
     /// pads `total_map_size` by `align` so the thread pointer can be aligned
     /// up inside the page-aligned mapping returned by `mmap`.
-    pub const fn compute(file_size: u64, memory_size: u64, raw_align: u64) -> Option<Self> {
+    pub const fn compute(
+        file_size: u64,
+        memory_size: u64,
+        raw_align: u64,
+        address: u64,
+    ) -> Option<Self> {
         if file_size > memory_size {
             return None;
         }
@@ -27,10 +37,11 @@ impl TlsLayout {
         if !align.is_power_of_two() {
             return None;
         }
-        let align = if align < 8 { 8 } else { align };
-        let Some(block_size) = memory_size.checked_next_multiple_of(align) else {
+        let misplaced = address.wrapping_add(memory_size).wrapping_neg() & (align - 1);
+        let Some(block_size) = memory_size.checked_add(misplaced) else {
             return None;
         };
+        let align = if align < 8 { 8 } else { align };
         let extra = if align > PAGE_SIZE { align } else { 0 };
         let Some(needed) = block_size.checked_add(TCB_SIZE) else {
             return None;

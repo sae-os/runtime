@@ -115,11 +115,8 @@ impl State {
             if let Some(h) = obj.tls() {
                 let a = h.align.max(1);
                 self.align = self.align.max(a);
-                self.static_size = self
-                    .static_size
-                    .checked_add(h.size)
-                    .and_then(|n| n.checked_next_multiple_of(a))
-                    .ok_or("TLS overflow")?;
+                self.static_size =
+                    ldso::static_end(self.static_size, h.size, a, h.addr).ok_or("TLS overflow")?;
                 obj.tls_offset = self.static_size;
             }
         }
@@ -238,7 +235,8 @@ pub fn bootstrap(s: &mut State, main: &mut Object, stack: *mut u64) -> Result<us
     let start = s.debug.time();
     if let Some(h) = main.tls() {
         s.align = s.align.max(h.align);
-        s.static_size = h.size.next_multiple_of(h.align.max(1));
+        s.static_size =
+            ldso::static_end(0, h.size, h.align.max(1), h.addr).ok_or("TLS overflow")?;
         main.tls_offset = s.static_size;
     }
     if s.static_size > RESERVE {

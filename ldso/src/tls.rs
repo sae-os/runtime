@@ -122,7 +122,7 @@ pub extern "C" fn address(module: usize, offset: usize) -> usize {
     if base == 0 {
         fatal("TLS allocation failed")
     }
-    let data = base.next_multiple_of(h.align.max(1));
+    let data = base + (h.addr.wrapping_sub(base) & (h.align.max(1) - 1));
     unsafe { ptr::copy_nonoverlapping((obj.base + h.addr) as *const u8, data as *mut u8, h.filesz) }
     dtv.blocks.push(Block {
         module,
@@ -154,7 +154,7 @@ pub fn reserve(o: &mut object::Object) -> Result<()> {
     }
     let base = unsafe { (*STATE).static_size };
     let ranges = unsafe { unsafe_ranges() };
-    let (index, end) = ldso::static_slot(base, RESERVE, h.size, align, ranges)
+    let (index, end) = ldso::static_slot(base, RESERVE, h.size, align, h.addr, ranges)
         .ok_or("namespace TLS reserve exhausted")?;
     ranges.insert(index, (end - h.size, end));
     PEAK.fetch_max(end - base, Ordering::Relaxed);
