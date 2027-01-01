@@ -203,6 +203,8 @@ pub mod nr {
     pub const FUTEX: u64 = 202;
     #[c_api(header = "sys/syscall.h", name = "SYS_exit")]
     pub const EXIT: u64 = 60;
+    #[c_api(header = "sys/syscall.h", name = "SYS_sigaltstack")]
+    pub const SIGALTSTACK: u64 = 131;
     #[c_api(header = "sys/syscall.h", name = "SYS_exit_group")]
     pub const EXIT_GROUP: u64 = 231;
     #[c_api(header = "sys/syscall.h", name = "SYS_epoll_wait")]

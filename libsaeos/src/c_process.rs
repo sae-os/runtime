@@ -261,8 +261,7 @@ pub extern "C" fn isatty(fd: c_int) -> c_int {
         .into()
 }
 
-/// The stack of signal handlers.
-#[allow(dead_code, reason = "part of ucontext_t in the C headers")]
+/// A stack for signal handlers with `SA_ONSTACK`.
 #[c_api(header = "signal.h", name = "stack_t", typedef)]
 #[repr(C)]
 pub struct SignalStack {
@@ -350,6 +349,15 @@ pub unsafe extern "C" fn sigaction(
         }
     }
     result
+}
+
+/// Set the stack of this thread for handlers with `SA_ONSTACK`.
+#[c_api(header = "signal.h")]
+pub unsafe extern "C" fn sigaltstack(
+    desired: *const SignalStack,
+    previous: *mut SignalStack,
+) -> c_int {
+    c_result(unsafe { raw::syscall3(nr::SIGALTSTACK, desired as u64, previous as u64, 0) }) as c_int
 }
 
 #[c_api(header = "signal.h")]
