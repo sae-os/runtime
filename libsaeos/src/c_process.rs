@@ -174,6 +174,12 @@ pub extern "C" fn getpid() -> pid_t {
     raw::getpid() as pid_t
 }
 
+/// The ID of this thread. The one of the first thread is that of the process.
+#[c_api(header = "unistd.h")]
+pub extern "C" fn gettid() -> pid_t {
+    raw::gettid() as pid_t
+}
+
 #[c_api(header = "unistd.h")]
 pub extern "C" fn getppid() -> pid_t {
     raw::getppid() as pid_t
