@@ -326,7 +326,14 @@ pub unsafe extern "C" fn sigaction(
         unsafe {
             previous.write(Sigaction {
                 sa_handler: old[0] as SigHandler,
-                sa_sigaction: None,
+                sa_sigaction: if old[1] as c_int & SA_SIGINFO_FLAG != 0 && old[0] > 1 {
+                    Some(core::mem::transmute::<
+                        usize,
+                        extern "C" fn(c_int, *mut Siginfo, *mut core::ffi::c_void),
+                    >(old[0] as usize))
+                } else {
+                    None
+                },
                 sa_flags: (old[1] & !SA_RESTORER) as c_int,
                 sa_mask: old[3],
             });
