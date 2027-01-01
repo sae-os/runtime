@@ -261,6 +261,16 @@ pub extern "C" fn isatty(fd: c_int) -> c_int {
         .into()
 }
 
+/// The stack of signal handlers.
+#[allow(dead_code, reason = "part of ucontext_t in the C headers")]
+#[c_api(header = "signal.h", name = "stack_t", typedef)]
+#[repr(C)]
+pub struct SignalStack {
+    pub ss_sp: *mut core::ffi::c_void,
+    pub ss_flags: c_int,
+    pub ss_size: usize,
+}
+
 #[c_api(header = "signal.h", name = "siginfo_t", typedef)]
 #[repr(C)]
 pub struct Siginfo {
