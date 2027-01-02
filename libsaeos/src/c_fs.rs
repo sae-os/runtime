@@ -770,12 +770,7 @@ pub unsafe extern "C" fn realpath(path: *const c_char, output: *mut c_char) -> *
         set_errno(Errno::EINVAL);
         return ptr::null_mut();
     };
-    let mut metadata = MaybeUninit::uninit();
-    if unsafe { stat(path, metadata.as_mut_ptr()) } < 0 {
-        return ptr::null_mut();
-    }
-    // The kernel already walked the path. SaeOS has no symbolic links, so
-    // the absolute spelling only needs to fold dot components.
+    use crate::c_types::{S_IFDIR, S_IFLNK, S_IFMT};
     let mut canonical = if bytes[0] == b'/' {
         String::new()
     } else {
@@ -787,28 +782,72 @@ pub unsafe extern "C" fn realpath(path: *const c_char, output: *mut c_char) -> *
             }
         }
     };
-    for component in path_text.split('/') {
+    // Expand links before processing the remaining components (including
+    // ".."). A relative target starts in the link's containing directory.
+    let mut pending = String::from(path_text);
+    let mut links = 0;
+    while !pending.is_empty() {
+        let end = pending.find('/').unwrap_or(pending.len());
+        let component = &pending[..end];
         match component {
             "" | "." => {}
-            ".." => {
-                if let Some(index) = canonical.rfind('/') {
-                    canonical.truncate(index);
-                }
-            }
+            ".." => canonical.truncate(canonical.rfind('/').unwrap_or(0)),
             _ => {
+                let parent = canonical.len();
                 if !canonical.ends_with('/') {
                     canonical.push('/');
                 }
                 canonical.push_str(component);
+                if canonical.len() >= 4096 {
+                    set_errno(Errno::ENAMETOOLONG);
+                    return ptr::null_mut();
+                }
+                canonical.push('\0');
+                let mut metadata = MaybeUninit::uninit();
+                if unsafe { lstat(canonical.as_ptr().cast(), metadata.as_mut_ptr()) } < 0 {
+                    return ptr::null_mut();
+                }
+                let kind = unsafe { metadata.assume_init() }.st_mode & S_IFMT;
+                if kind == S_IFLNK {
+                    links += 1;
+                    if links > 40 {
+                        set_errno(Errno::ELOOP);
+                        return ptr::null_mut();
+                    }
+                    let mut buf = [0u8; 4096];
+                    let n = unsafe {
+                        readlink(
+                            canonical.as_ptr().cast(),
+                            buf.as_mut_ptr().cast(),
+                            buf.len(),
+                        )
+                    };
+                    if n < 0 {
+                        return ptr::null_mut();
+                    }
+                    if n as usize + pending.len() - end >= buf.len() {
+                        set_errno(Errno::ENAMETOOLONG);
+                        return ptr::null_mut();
+                    }
+                    let Ok(target) = core::str::from_utf8(&buf[..n as usize]) else {
+                        set_errno(Errno::EINVAL);
+                        return ptr::null_mut();
+                    };
+                    canonical.truncate(if target.starts_with('/') { 0 } else { parent });
+                    pending.replace_range(..end, target);
+                    continue;
+                }
+                canonical.pop();
+                if end < pending.len() && kind != S_IFDIR {
+                    set_errno(Errno::ENOTDIR);
+                    return ptr::null_mut();
+                }
             }
         }
+        pending.drain(..(end + 1).min(pending.len()));
     }
     if canonical.is_empty() {
         canonical.push('/');
-    }
-    if canonical.len() >= 4096 {
-        set_errno(Errno::ENAMETOOLONG);
-        return ptr::null_mut();
     }
     let output: *mut c_char = if output.is_null() {
         malloc(canonical.len() + 1).cast()
