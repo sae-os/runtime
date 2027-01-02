@@ -1,12 +1,12 @@
 //! The global allocator: the size-class heap (`heap.rs`) growing with
-//! `brk`, large blocks with `mmap`. User programs are single-threaded so
-//! far; a spin lock keeps it correct if that changes.
+//! `brk`, large blocks with `mmap`, behind one lock.
 
 use crate::heap::{Heap, Source};
 use crate::raw;
 use crate::sync::RawMutex;
 use core::alloc::{GlobalAlloc, Layout};
 use core::cell::UnsafeCell;
+use core::sync::atomic::{AtomicBool, Ordering};
 
 // Private auditor heaps do not share the application's brk. Maintain an
 // intrusive list under the allocator lock to undo even a rejected la_version.
@@ -150,3 +150,25 @@ unsafe impl GlobalAlloc for Allocator {
 
 #[global_allocator]
 static ALLOCATOR: Allocator = Allocator::new();
+
+/// Set before the first `clone`, never cleared.
+static THREADED: AtomicBool = AtomicBool::new(false);
+
+pub(crate) fn threads_started() {
+    THREADED.store(true, Ordering::Release);
+}
+
+/// Fork with the heap in a consistent state. The child only has the calling
+/// thread, so a lock that another thread held would stay locked forever.
+///
+/// With one thread there is nobody to wait for. Not taking the lock then
+/// keeps `fork` usable in a signal handler that interrupted `malloc`.
+pub(crate) fn fork() -> i64 {
+    if !THREADED.load(Ordering::Acquire) {
+        return raw::fork();
+    }
+    ALLOCATOR.lock.lock();
+    let result = raw::fork();
+    ALLOCATOR.lock.unlock();
+    result
+}

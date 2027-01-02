@@ -232,6 +232,7 @@ where
     let fail_clone = crate::test_hooks::thread_stage(4);
     #[cfg(not(feature = "runtime-test-hooks"))]
     let fail_clone = false;
+    crate::allocator::threads_started();
     let raw_tid = if fail_clone {
         -12
     } else {

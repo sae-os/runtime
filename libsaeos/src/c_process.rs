@@ -16,7 +16,7 @@ use saeos_c_api_macros::c_api;
 
 #[c_api(header = "unistd.h")]
 pub extern "C" fn fork() -> pid_t {
-    c_result(raw::fork()) as pid_t
+    c_result(crate::allocator::fork()) as pid_t
 }
 
 /// The child gets a copy of the memory, which the standard allows.
@@ -86,15 +86,20 @@ pub unsafe extern "C" fn execv(path: *const c_char, argv: *const *mut c_char) ->
 
 #[c_api(header = "unistd.h")]
 pub unsafe extern "C" fn execl(path: *const c_char, arg0: *const c_char, mut rest: ...) -> c_int {
-    let mut argv = Vec::new();
-    argv.push(arg0.cast_mut());
+    // A fork child can inherit a permanently locked heap. Match the
+    // kernel's MAX_ARGUMENTS and leave one slot for the terminator.
+    let mut argv = [ptr::null_mut(); 1025];
+    argv[0] = arg0.cast_mut();
     if !arg0.is_null() {
-        loop {
-            let next = unsafe { rest.next_arg::<*const c_char>() };
-            argv.push(next.cast_mut());
-            if next.is_null() {
+        for slot in &mut argv[1..] {
+            *slot = unsafe { rest.next_arg::<*const c_char>() }.cast_mut();
+            if slot.is_null() {
                 break;
             }
+        }
+        if !argv[1024].is_null() {
+            set_errno(Errno::E2BIG);
+            return -1;
         }
     }
     unsafe { execv(path, argv.as_ptr()) }
@@ -102,15 +107,20 @@ pub unsafe extern "C" fn execl(path: *const c_char, arg0: *const c_char, mut res
 
 #[c_api(header = "unistd.h")]
 pub unsafe extern "C" fn execlp(file: *const c_char, arg0: *const c_char, mut rest: ...) -> c_int {
-    let mut argv = Vec::new();
-    argv.push(arg0.cast_mut());
+    // A fork child can inherit a permanently locked heap. Match the
+    // kernel's MAX_ARGUMENTS and leave one slot for the terminator.
+    let mut argv = [ptr::null_mut(); 1025];
+    argv[0] = arg0.cast_mut();
     if !arg0.is_null() {
-        loop {
-            let next = unsafe { rest.next_arg::<*const c_char>() };
-            argv.push(next.cast_mut());
-            if next.is_null() {
+        for slot in &mut argv[1..] {
+            *slot = unsafe { rest.next_arg::<*const c_char>() }.cast_mut();
+            if slot.is_null() {
                 break;
             }
+        }
+        if !argv[1024].is_null() {
+            set_errno(Errno::E2BIG);
+            return -1;
         }
     }
     unsafe { execvp(file, argv.as_ptr()) }
@@ -137,18 +147,19 @@ pub unsafe extern "C" fn execvpe(
         unsafe { c_bytes(paths) }
     };
     let mut permission_denied = false;
+    let mut too_long = false;
     for dir in paths.split(|&byte| byte == b':') {
-        let mut path = Vec::new();
-        if path.try_reserve(dir.len() + name_bytes.len() + 2).is_err() {
-            set_errno(Errno::ENOMEM);
-            return -1;
+        let mut path = [0u8; 4096];
+        let prefix = dir.len() + usize::from(!dir.is_empty());
+        if prefix + name_bytes.len() >= path.len() {
+            too_long = true;
+            continue;
         }
         if !dir.is_empty() {
-            path.extend_from_slice(dir);
-            path.push(b'/');
+            path[..dir.len()].copy_from_slice(dir);
+            path[dir.len()] = b'/';
         }
-        path.extend_from_slice(name_bytes);
-        path.push(0);
+        path[prefix..prefix + name_bytes.len()].copy_from_slice(name_bytes);
         unsafe { execve(path.as_ptr().cast(), argv, envp) };
         match errno() {
             Errno::EACCES => permission_denied = true,
@@ -158,6 +169,8 @@ pub unsafe extern "C" fn execvpe(
     }
     set_errno(if permission_denied {
         Errno::EACCES
+    } else if too_long {
+        Errno::ENAMETOOLONG
     } else {
         Errno::ENOENT
     });

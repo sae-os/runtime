@@ -14,7 +14,7 @@ pub enum Fork {
 }
 
 pub fn fork() -> Result<Fork> {
-    match check(raw::fork())? {
+    match check(crate::allocator::fork())? {
         0 => Ok(Fork::Child),
         pid => Ok(Fork::Parent(pid)),
     }
