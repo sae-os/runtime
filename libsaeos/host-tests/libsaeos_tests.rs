@@ -109,10 +109,20 @@ fn blocks_are_aligned_reused_and_large_ones_unmapped() {
         heap.source().mappings.is_empty(),
         "large blocks are unmapped on free"
     );
-    assert!(
-        heap.alloc(layout(LARGE * 2, 8192)).is_null(),
-        "alignment beyond a page is refused"
-    );
+    for (size, align) in [(LARGE * 2, 8192), (100, LARGE * 2), (1 << 20, 1 << 21)] {
+        let wide = layout(size, align);
+        let block = heap.alloc(wide);
+        assert!(!block.is_null());
+        assert_eq!(block as usize % align, 0, "{size} bytes at {align}");
+        unsafe {
+            block.write_bytes(0x5a, size);
+            let more = heap.realloc(block, wide, size * 2);
+            assert_eq!(more as usize % align, 0);
+            assert!((0..size).all(|index| *more.add(index) == 0x5a));
+            heap.dealloc(more, layout(size * 2, align));
+        }
+        assert!(heap.source().mappings.is_empty(), "the whole mapping goes");
+    }
     // realloc within a class stays put; across classes it moves and copies.
     let block = heap.alloc(layout(40, 8));
     unsafe {

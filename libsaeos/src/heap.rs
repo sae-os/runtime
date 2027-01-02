@@ -59,7 +59,17 @@ const fn block_size(class: usize) -> usize {
 }
 
 fn large_size(layout: Layout) -> Option<usize> {
-    layout.size().checked_next_multiple_of(PAGE)
+    // Reserve room for a base pointer and alignment padding when mmap's
+    // page alignment is insufficient. The source needs its exact base back.
+    let extra = if layout.align() > PAGE {
+        layout.align()
+    } else {
+        0
+    };
+    layout
+        .size()
+        .checked_add(extra)?
+        .checked_next_multiple_of(PAGE)
 }
 
 impl<S: Source> Heap<S> {
@@ -109,12 +119,20 @@ impl<S: Source> Heap<S> {
                 head
             }
             None => {
-                if layout.align() > PAGE {
+                let Some(base) = large_size(layout).and_then(|bytes| self.source.map(bytes)) else {
                     return null_mut();
+                };
+                if layout.align() <= PAGE {
+                    return base;
                 }
-                large_size(layout)
-                    .and_then(|bytes| self.source.map(bytes))
-                    .unwrap_or_default()
+                // The source is page aligned, so the next boundary is at
+                // least a page away, even when base itself is aligned.
+                unsafe {
+                    let offset = layout.align() - (base as usize % layout.align());
+                    let block = base.add(offset);
+                    block.cast::<*mut u8>().sub(1).write(base);
+                    block
+                }
             }
         }
     }
@@ -129,7 +147,12 @@ impl<S: Source> Heap<S> {
             },
             None => {
                 if let Some(bytes) = large_size(layout) {
-                    self.source.unmap(block, bytes);
+                    let base = if layout.align() > PAGE {
+                        unsafe { block.cast::<*mut u8>().sub(1).read() }
+                    } else {
+                        block
+                    };
+                    self.source.unmap(base, bytes);
                 }
             }
         }
