@@ -15,7 +15,7 @@ use core::{
     arch::{asm, global_asm},
     ffi::CStr,
     ptr,
-    sync::atomic::{AtomicUsize, Ordering},
+    sync::atomic::{AtomicPtr, AtomicUsize, Ordering},
 };
 use saeos_elf::Runtime;
 mod arena;

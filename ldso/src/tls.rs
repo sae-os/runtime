@@ -9,13 +9,50 @@ struct Block {
 }
 impl Drop for Block {
     fn drop(&mut self) {
-        call(11, self.base, self.size, 0);
+        // Blocks within the static area have no mapping of their own.
+        if self.size != 0 {
+            call(11, self.base, self.size, 0);
+        }
     }
 }
-#[derive(Default)]
+const RECENT: usize = 64;
 struct Dtv {
-    generation: usize,
-    blocks: Vec<Block>,
+    generation: AtomicUsize,
+    blocks: Vec<Box<Block>>,
+    // Blocks by the low bits of their module ID. Only the thread itself uses
+    // them, and each one is a single word, so a signal handler never sees half
+    // of an update.
+    recent: [AtomicPtr<Block>; RECENT],
+}
+impl Dtv {
+    fn new() -> Self {
+        Self {
+            generation: AtomicUsize::new(0),
+            blocks: Vec::new(),
+            recent: [const { AtomicPtr::new(ptr::null_mut()) }; RECENT],
+        }
+    }
+    fn remember(&self, block: &Block) -> usize {
+        self.recent[block.module % RECENT]
+            .store(ptr::from_ref(block).cast_mut(), Ordering::Release);
+        block.data
+    }
+}
+
+// Programs reach most of their thread-local variables through here, OpenGL ones
+// at every call, so this takes no lock and asks the kernel for nothing. An
+// unloaded module changes the epoch, and then the slow path drops its blocks.
+fn recent(module: usize) -> Option<usize> {
+    unsafe {
+        let dtv = (*((current() + 8) as *const *const Dtv)).as_ref()?;
+        if dtv.generation.load(Ordering::Acquire) != EPOCH.load(Ordering::Relaxed) {
+            return None;
+        }
+        let block = dtv.recent[module % RECENT]
+            .load(Ordering::Acquire)
+            .as_ref()?;
+        (block.module == module).then_some(block.data)
+    }
 }
 
 pub extern "C" fn current() -> usize {
@@ -91,30 +128,46 @@ pub extern "C" fn release(tp: usize) {
     }
 }
 pub extern "C" fn address(module: usize, offset: usize) -> usize {
+    if let Some(data) = recent(module) {
+        return data.wrapping_add(offset);
+    }
     let mut guard = Guard::lock();
     let _ctx = namespace::handle(&mut guard, module);
     let state = guard.state();
     let obj = state.get(module);
     let tp = current();
-    if obj.tls_offset != 0 {
-        return (tp - obj.tls_offset).wrapping_add(offset);
-    }
     let slot = unsafe { &mut *((tp + 8) as *mut *mut Dtv) };
     if slot.is_null() {
-        *slot = Box::into_raw(Box::default())
+        *slot = Box::into_raw(Box::new(Dtv::new()))
     }
     let dtv = unsafe { &mut **slot };
     let epoch = EPOCH.load(Ordering::Relaxed);
-    if dtv.generation != epoch {
+    if dtv.generation.load(Ordering::Relaxed) != epoch {
+        for slot in &dtv.recent {
+            slot.store(ptr::null_mut(), Ordering::Release);
+        }
         dtv.blocks.retain(|b| {
             core::iter::once(unsafe { STATE })
                 .chain(namespace::graphs())
                 .any(|p| unsafe { (*p).objects.iter().any(|o| o.id == b.module) })
         });
-        dtv.generation = epoch;
+        dtv.generation.store(epoch, Ordering::Release);
     }
     if let Some(b) = dtv.blocks.iter().find(|b| b.module == module) {
-        return b.data.wrapping_add(offset);
+        return dtv.remember(b).wrapping_add(offset);
+    }
+    if obj.tls_offset != 0 {
+        let data = tp - obj.tls_offset;
+        let block = Block {
+            module,
+            base: data,
+            size: 0,
+            data,
+        };
+        dtv.blocks.push(Box::new(block));
+        return dtv
+            .remember(dtv.blocks.last().unwrap())
+            .wrapping_add(offset);
     }
     let h = obj.tls().unwrap_or_else(|| fatal("bad TLS module"));
     let size = h.size + h.align;
@@ -124,13 +177,14 @@ pub extern "C" fn address(module: usize, offset: usize) -> usize {
     }
     let data = base + (h.addr.wrapping_sub(base) & (h.align.max(1) - 1));
     unsafe { ptr::copy_nonoverlapping((obj.base + h.addr) as *const u8, data as *mut u8, h.filesz) }
-    dtv.blocks.push(Block {
+    dtv.blocks.push(Box::new(Block {
         module,
         base,
         size,
         data,
-    });
-    data.wrapping_add(offset)
+    }));
+    dtv.remember(dtv.blocks.last().unwrap())
+        .wrapping_add(offset)
 }
 
 pub const RESERVE: usize = 256 * 1024;
