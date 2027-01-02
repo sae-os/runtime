@@ -213,6 +213,10 @@ pub fn resolve_ipv4(host: &str) -> core::result::Result<Ipv4Addr, LookupError> {
     if let Ok(address) = host.parse() {
         return Ok(address);
     }
+    // No server is asked for this one (RFC 6761).
+    if host.trim_end_matches('.').eq_ignore_ascii_case("localhost") {
+        return Ok(Ipv4Addr::LOCALHOST);
+    }
     let mut current = dns::Name::parse(host).ok_or(LookupError::InvalidName)?;
     let config = match fs::read_to_string("/proc/netcfg") {
         Ok(config) => config,
