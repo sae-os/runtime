@@ -628,6 +628,26 @@ pub extern "C" fn lgammaf(x: f32) -> f32 {
     libm::lgammaf(x)
 }
 
+/// `lgamma` that stores the sign of the gamma function.
+///
+/// # Safety
+/// `sign` must be valid for a write.
+#[c_api(header = "math.h")]
+pub unsafe extern "C" fn lgamma_r(x: f64, sign: *mut c_int) -> f64 {
+    let (result, its_sign) = libm::lgamma_r(x);
+    unsafe { sign.write(its_sign) };
+    result
+}
+
+/// # Safety
+/// As for [`lgamma_r`].
+#[c_api(header = "math.h")]
+pub unsafe extern "C" fn lgammaf_r(x: f32, sign: *mut c_int) -> f32 {
+    let (result, its_sign) = libm::lgammaf_r(x);
+    unsafe { sign.write(its_sign) };
+    result
+}
+
 #[c_api(header = "math.h")]
 pub extern "C" fn tgamma(x: f64) -> f64 {
     libm::tgamma(x)
