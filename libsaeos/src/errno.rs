@@ -52,6 +52,7 @@ impl Errno {
     pub const EOVERFLOW: Self = Self(75);
     pub const EILSEQ: Self = Self(84);
     pub const ENOTSOCK: Self = Self(88);
+    pub const EDESTADDRREQ: Self = Self(89);
     pub const EMSGSIZE: Self = Self(90);
     pub const EPROTONOSUPPORT: Self = Self(93);
     pub const EOPNOTSUPP: Self = Self(95);
@@ -109,6 +110,7 @@ impl Errno {
             75 => "EOVERFLOW",
             84 => "EILSEQ",
             88 => "ENOTSOCK",
+            89 => "EDESTADDRREQ",
             90 => "EMSGSIZE",
             93 => "EPROTONOSUPPORT",
             95 => "EOPNOTSUPP",
@@ -124,6 +126,7 @@ impl Errno {
             111 => "Connection refused",
             114 => "Operation already in progress",
             115 => "Operation in progress",
+            122 => "EDQUOT",
             _ => "E?",
         }
     }
@@ -136,6 +139,7 @@ impl Errno {
             3 => "No such process",
             4 => "Interrupted system call",
             5 => "Input/output error",
+            6 => "No such device or address",
             7 => "Argument list too long",
             8 => "Exec format error",
             9 => "Bad file descriptor",
@@ -146,21 +150,32 @@ impl Errno {
             14 => "Bad address",
             16 => "Device or resource busy",
             17 => "File exists",
+            18 => "Invalid cross-device link",
             19 => "No such device",
             20 => "Not a directory",
             21 => "Is a directory",
             22 => "Invalid argument",
+            23 => "Too many open files in system",
             24 => "Too many open files",
             25 => "Inappropriate ioctl for device",
+            26 => "Text file busy",
             28 => "No space left on device",
             29 => "Illegal seek",
+            30 => "Read-only file system",
+            31 => "Too many links",
             32 => "Broken pipe",
             34 => "Numerical result out of range",
+            35 => "Resource deadlock avoided",
             36 => "File name too long",
             38 => "Function not implemented",
             39 => "Directory not empty",
+            40 => "Too many levels of symbolic links",
+            42 => "No message of desired type",
+            74 => "Bad message",
             75 => "Value too large for defined data type",
+            84 => "Invalid or incomplete multibyte or wide character",
             88 => "Socket operation on non-socket",
+            89 => "Destination address required",
             90 => "Message too long",
             93 => "Protocol not supported",
             95 => "Operation not supported",
@@ -176,6 +191,8 @@ impl Errno {
             111 => "Connection refused",
             114 => "Operation already in progress",
             115 => "Operation in progress",
+            122 => "Disk quota exceeded",
+            126 => "Required key not available",
             _ => "Unknown error",
         }
     }
